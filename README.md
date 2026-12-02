@@ -17,6 +17,7 @@ Open the **Actions** tab and select **Android Build**. A successful run uploads 
 - Implement and test the WireGuard connection lifecycle using Android's VPN permission flow.
 - Add secure server/profile provisioning; never commit private keys or credentials.
 - Add automatic server selection backed by a real, health-checked server list.
+- Schedule a network-aware background refresh of public Telegram candidates every six hours with Android WorkManager; Android may defer execution under battery and background limits.
 - Fetch candidate VLESS, VMess, Shadowsocks, and Trojan links from public Telegram previews for @ProxyMtAlpha, @prrofile_purple, @EMS_VPN, and @ConfigYab_FREE.
 - Keep discovered raw profile links encrypted with an Android Keystore AES-GCM key.
 - Integrate a maintained V2Ray/Xray core after the WireGuard path is verified.
