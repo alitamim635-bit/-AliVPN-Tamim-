@@ -7,11 +7,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Reads public share links from Telegram's public channel preview.
@@ -74,6 +72,16 @@ class TelegramConfigSource(context: Context) {
 
     fun storedProfileIds(): Set<String> = prefs.all.keys
 
+    fun readStoredProfile(id: String): String? = runCatching {
+        val packed = Base64.decode(prefs.getString(id, null) ?: return null, Base64.NO_WRAP)
+        require(packed.size > 12)
+        val iv = packed.copyOfRange(0, 12)
+        val ciphertext = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), javax.crypto.spec.GCMParameterSpec(128, iv))
+        String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+    }.getOrNull()
+
     private fun saveEncrypted(id: String, rawUri: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -116,8 +124,20 @@ class TelegramConfigSource(context: Context) {
                     ).toString(StandardCharsets.UTF_8)
                     JSONObject(decoded).optString("add")
                 }
-                "ss" -> raw.substringAfter("://").substringBefore('@')
-                    .substringAfterLast('@').substringBefore(':')
+                "ss" -> {
+                    val payload = raw.substringAfter("://").substringBefore('#')
+                    val authority = if (payload.contains('@')) {
+                        payload
+                    } else {
+                        val encoded = payload.substringBefore('?')
+                        val decoded = Base64.decode(
+                            encoded + "=".repeat((4 - encoded.length % 4) % 4),
+                            Base64.DEFAULT
+                        ).toString(StandardCharsets.UTF_8)
+                        decoded
+                    }
+                    authority.substringAfterLast('@').substringBefore(':')
+                }
                 else -> raw.substringAfter('@').substringBefore(':')
             }
         }.getOrNull()?.trim().orEmpty()
