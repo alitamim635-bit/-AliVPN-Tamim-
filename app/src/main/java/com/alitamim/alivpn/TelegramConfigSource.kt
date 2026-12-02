@@ -29,15 +29,50 @@ class TelegramConfigSource(context: Context) {
     private val prefs = appContext.getSharedPreferences("discovered_profiles", Context.MODE_PRIVATE)
 
     fun refresh(): List<CandidateProfile> {
-        val connection = (URL(CHANNEL_URL).openConnection() as HttpURLConnection).apply {
+        val allCandidates = mutableListOf<CandidateProfile>()
+        var successfulSources = 0
+
+        CHANNEL_URLS.forEach { channelUrl ->
+            val html = runCatching { downloadChannel(channelUrl) }.getOrNull() ?: return@forEach
+            successfulSources++
+            val text = html
+                .replace("&amp;", "&")
+                .replace("&#38;", "&")
+                .replace("&quot;", "\\"")
+                .replace("&#39;", "'")
+                .replace("<[^>]+>".toRegex(), " ")
+                .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
+                    match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
+                }
+                .replace("&#([0-9]+);".toRegex()) { match ->
+                    match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
+                }
+
+            LINK_REGEX.findAll(text)
+                .map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }
+                .mapNotNull(::parseCandidate)
+                .forEach(allCandidates::add)
+        }
+
+        if (successfulSources == 0) {
+            throw IllegalStateException("No Telegram source could be reached")
+        }
+
+        val found = allCandidates.distinctBy { it.id }
+        // Store only candidates that pass basic syntax checks. Values are encrypted at rest.
+        found.forEach { profile -> saveEncrypted(profile.id, profile.rawUri) }
+        return found
+    }
+
+    private fun downloadChannel(channelUrl: String): String {
+        val connection = (URL(channelUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 15_000
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AliVPN/0.3")
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AliVPN/0.4")
             setRequestProperty("Accept", "text/html")
         }
-
-        val html = try {
+        return try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Telegram returned HTTP ${connection.responseCode}")
             }
@@ -45,29 +80,6 @@ class TelegramConfigSource(context: Context) {
         } finally {
             connection.disconnect()
         }
-
-        val text = html
-            .replace("&amp;", "&")
-            .replace("&#38;", "&")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("<[^>]+>".toRegex(), " ")
-            .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
-                match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
-            }
-            .replace("&#([0-9]+);".toRegex()) { match ->
-                match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
-            }
-
-        val found = LINK_REGEX.findAll(text)
-            .map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }
-            .distinct()
-            .mapNotNull(::parseCandidate)
-            .toList()
-
-        // Store only candidates that pass basic syntax checks. Values are encrypted at rest.
-        found.forEach { profile -> saveEncrypted(profile.id, profile.rawUri) }
-        return found
     }
 
     fun storedProfileIds(): Set<String> = prefs.all.keys
@@ -110,7 +122,7 @@ class TelegramConfigSource(context: Context) {
 
     private fun parseCandidate(raw: String): CandidateProfile? {
         val protocol = raw.substringBefore("://").lowercase()
-        if (protocol !in setOf("vless", "vmess", "ss")) return null
+        if (protocol !in setOf("vless", "vmess", "ss", "trojan")) return null
         if (raw.length !in 20..8192) return null
         if (raw.contains("allowInsecure=1", ignoreCase = true)) return null
 
@@ -124,7 +136,7 @@ class TelegramConfigSource(context: Context) {
                     ).toString(StandardCharsets.UTF_8)
                     JSONObject(decoded).optString("add")
                 }
-                "ss" -> {
+                "trojan" -> raw.substringAfter("://").substringAfterLast("@").substringBefore(":")\n                "ss" -> {
                     val payload = raw.substringAfter("://").substringBefore('#')
                     val authority = if (payload.contains('@')) {
                         payload
@@ -150,9 +162,9 @@ class TelegramConfigSource(context: Context) {
     }
 
     companion object {
-        private const val CHANNEL_URL = "https://t.me/s/ProxyMtAlpha"
+        private val CHANNEL_URLS = listOf(\n            "https://t.me/s/ProxyMtAlpha",\n            "https://t.me/s/ConfigYab_FREE"\n        )
         private const val KEY_ALIAS = "alivpn_profiles_aes"
         private val LINK_REGEX =
-            Regex("(?i)(?:vless|vmess|ss)://[^\\s<>\"']{8,8192}")
+            Regex("(?i)(?:vless|vmess|ss|trojan)://[^\\s<>\"']{8,8192}")
     }
 }
