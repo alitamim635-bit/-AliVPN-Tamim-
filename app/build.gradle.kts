@@ -49,10 +49,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // sing-box libbox core: VLESS, VMess, Shadowsocks and Trojan runtime.
-    // The Android VpnService lifecycle and profile adapter are implemented separately.
-    implementation("com.github.singbox-android:libbox:1.14.0")
-
     // Official embeddable WireGuard for Android tunnel engine.
     implementation("com.wireguard.android:tunnel:1.0.20260102")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
