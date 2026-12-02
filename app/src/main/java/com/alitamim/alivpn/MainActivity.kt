@@ -7,10 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,11 +40,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import java.util.concurrent.Executors
 
-private val Gold = Color(0xFFD4AF37)
-private val Background = Color(0xFF090909)
-private val Panel = Color(0xFF171717)
-private val Muted = Color(0xFFAAAAAA)
-private val Green = Color(0xFF39D98A)
+private val Background = Color(0xFF060912)
+private val Muted = Color(0xFF737987)
+private val Green = Color(0xFF20C997)
+private val Gold = Color(0xFFE0A52B)
 
 class MainActivity : ComponentActivity() {
     private val configExecutor = Executors.newSingleThreadExecutor()
@@ -59,12 +57,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ConfigRefreshWorker.schedule(applicationContext)
         setContent {
-            var permissionStatus by remember { mutableStateOf("برای اتصال، مجوز VPN اندروید لازم است") }
+            var permissionStatus by remember { mutableStateOf("برای شروع، مجوز VPN اندروید لازم است") }
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
                 permissionStatus = if (result.resultCode == RESULT_OK) {
-                    "مجوز صادر شد؛ موتور اتصال هنوز در حال تکمیل است"
+                    "مجوز صادر شد؛ راه‌اندازی تونل هنوز تکمیل نشده است"
                 } else {
                     "مجوز VPN صادر نشد"
                 }
@@ -76,7 +74,7 @@ class MainActivity : ComponentActivity() {
                         requestVpnPermission = {
                             val intent = VpnService.prepare(this@MainActivity)
                             if (intent == null) {
-                                permissionStatus = "مجوز صادر است؛ موتور اتصال هنوز تکمیل نشده"
+                                permissionStatus = "مجوز صادر است؛ موتور اتصال هنوز تکمیل نشده است"
                             } else {
                                 permissionLauncher.launch(intent)
                             }
@@ -109,7 +107,7 @@ private fun AliVpnHome(
     fun refresh() {
         if (isRefreshing) return
         isRefreshing = true
-        serverStatus = "در حال یافتن سرورهای در دسترس…"
+        serverStatus = "در حال یافتن سرورهای رایگان…"
         refreshConfigs { result ->
             isRefreshing = false
             result.onSuccess { profiles ->
@@ -117,14 +115,12 @@ private fun AliVpnHome(
                     runCatching { SingBoxConfigBuilder.buildOutbound(it) }.isSuccess
                 }
                 serverCount = usable.size.toString()
-                val tcpReachable = usable.count { it.latencyMs != null }
                 serverStatus = when {
-                    usable.isEmpty() -> "فعلاً سرور مناسبی پیدا نشد"
-                    tcpReachable == 0 -> "سرورها پیدا شدند؛ بررسی اتصال ادامه دارد"
-                    else -> "سرورها پیدا شدند؛ بررسی کیفیت ادامه دارد"
+                    usable.isEmpty() -> "سرور قابل استفاده‌ای پیدا نشد"
+                    else -> "سرورها دریافت شدند؛ کیفیت تونل هنوز تأیید نشده است"
                 }
             }.onFailure {
-                serverStatus = "به‌روزرسانی سرورها ناموفق بود"
+                serverStatus = "دریافت سرورها ناموفق بود"
             }
         }
     }
@@ -136,72 +132,61 @@ private fun AliVpnHome(
             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 34.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("ALI", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("AliVPN", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text("اتصال ساده، انتخاب خودکار سرور", color = Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(52.dp))
-
+            Spacer(Modifier.height(18.dp))
             Box(
-                modifier = Modifier.size(208.dp).background(Color(0xFF14231B), CircleShape),
-                contentAlignment = Alignment.Center
+                modifier = Modifier
+                    .border(1.dp, Gold, RoundedCornerShape(40.dp))
+                    .background(Color(0xFF101522), RoundedCornerShape(40.dp))
+                    .padding(horizontal = 22.dp, vertical = 13.dp)
             ) {
-                Box(
-                    modifier = Modifier.size(174.dp).background(Color(0xFF1B3327), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier.size(138.dp).background(Green, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("⏻", color = Color(0xFF07130C), fontSize = 66.sp, fontWeight = FontWeight.Light)
-                    }
-                }
+                Text("نسخه جدید AliVPN  •  0.4.1", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            Spacer(Modifier.height(28.dp))
-            Text("غیرمتصل", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            Text(permissionStatus, color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(26.dp))
-
-            Button(
-                onClick = requestVpnPermission,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)
+            Spacer(Modifier.weight(1.05f))
+            Box(
+                modifier = Modifier
+                    .size(250.dp)
+                    .background(Color(0xFF073A32).copy(alpha = 0.48f), CircleShape)
+                    .border(2.dp, Color(0xFF0D5A4A), CircleShape)
+                    .padding(17.dp)
+                    .border(3.dp, Green, CircleShape)
+                    .clickable { requestVpnPermission() },
+                contentAlignment = Alignment.Center
             ) {
-                Text("آماده‌سازی مجوز اتصال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("⏻", color = Green, fontSize = 100.sp, fontWeight = FontWeight.Light)
             }
 
             Spacer(Modifier.height(30.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("انتخاب سرور", color = Muted, fontSize = 13.sp)
-                    Text("خودکار", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("سرورهای پیدا شده", color = Muted, fontSize = 13.sp)
-                    Text(serverCount, color = Color.White, fontSize = 13.sp)
-                }
-                Text(serverStatus, color = Muted, fontSize = 12.sp)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = { refresh() },
-                enabled = !isRefreshing,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Gold)
-            ) {
-                Text(if (isRefreshing) "در حال جست‌وجو…" else "جست‌وجوی دوباره سرورها")
-            }
+            Text("غیرمتصل", color = Green, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("●", color = Green, fontSize = 15.sp)
+            Spacer(Modifier.height(20.dp))
+            Text(serverStatus, color = Muted, fontSize = 15.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("سرورهای پیدا شده: $serverCount", color = Muted, fontSize = 15.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("انتخاب سرور: خودکار", color = Muted, fontSize = 15.sp)
+            Spacer(Modifier.height(10.dp))
+            Text(permissionStatus, color = Color(0xFFB5BAC5), fontSize = 13.sp)
 
             Spacer(Modifier.weight(1f))
-            Text("اتصال واقعی هنوز در دست توسعه است", color = Muted, fontSize = 11.sp)
-            Text("ALI TAMIM  •  0.4.1", color = Muted, fontSize = 10.sp)
+            Text(
+                if (isRefreshing) "در حال جست‌وجوی سرورها…" else "برای آماده‌سازی مجوز، دکمه سبز را لمس کن",
+                color = Muted,
+                fontSize = 12.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "اتصال واقعی تا تکمیل موتور تونل فعال نیست",
+                color = Color(0xFF8A6570),
+                fontSize = 11.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "ALI TAMIM",
+                color = Color(0xFF555D6B),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
