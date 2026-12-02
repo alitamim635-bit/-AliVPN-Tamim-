@@ -106,7 +106,7 @@ private fun AliVpnHome(
     fun refresh() {
         if (isRefreshing) return
         isRefreshing = true
-        sourceStatus = "در حال بررسی ۳ کانال تلگرام…"
+        sourceStatus = "در حال بررسی ۴ کانال تلگرام…"
         refreshConfigs { result ->
             isRefreshing = false
             result.onSuccess { profiles ->
@@ -206,7 +206,7 @@ private fun AliVpnHome(
             Spacer(Modifier.height(24.dp))
             InfoRow("کانفیگ‌های قابل تبدیل", profileCount.toString())
             InfoRow("بهترین پاسخ TCP", bestServer)
-            InfoRow("منابع", "۳ کانال تلگرام")
+            InfoRow("منابع", "۴ کانال تلگرام")
             InfoRow("پروتکل", "VLESS / VMess / SS / Trojan")
             Button(
                 onClick = { refresh() },
