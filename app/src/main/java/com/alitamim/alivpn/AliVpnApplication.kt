@@ -41,9 +41,9 @@ class AliVpnApplication : Application() {
             tempPath = cacheDir.absolutePath
             fixAndroidStack = true
             logMaxLines = 1000
-            debug = BuildConfig.DEBUG
-            appVersion = BuildConfig.VERSION_CODE.toString()
-            appMarketingVersion = BuildConfig.VERSION_NAME
+            debug = false
+            appVersion = "4"
+            appMarketingVersion = "0.4.0"
             platformMetadata = JSONObject().apply {
                 put("os", "Android")
                 put("sdk", Build.VERSION.SDK_INT)
