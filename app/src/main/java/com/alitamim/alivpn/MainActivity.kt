@@ -46,6 +46,11 @@ private val Muted = Color(0xFFAAAAAA)
 class MainActivity : ComponentActivity() {
     private val configExecutor = Executors.newSingleThreadExecutor()
 
+    override fun onDestroy() {
+        configExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
