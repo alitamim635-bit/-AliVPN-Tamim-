@@ -165,7 +165,8 @@ class TelegramConfigSource(context: Context) {
     companion object {
         private val CHANNEL_URLS = listOf(
             "https://t.me/s/ProxyMtAlpha",
-            "https://t.me/s/ConfigYab_FREE"
+            "https://t.me/s/ConfigYab_FREE",
+            "https://t.me/s/prrofile_purple"
         )
         private const val KEY_ALIAS = "alivpn_profiles_aes"
         private val LINK_REGEX =
