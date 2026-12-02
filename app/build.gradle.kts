@@ -50,8 +50,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // sing-box Android libbox runtime; service lifecycle/TUN bridge is the next integration step.
-    implementation("com.github.singbox-android:libbox:1.14.0")
+    // Upstream sing-box Android libbox release.
+    implementation("com.github.singbox-android:libbox:1.14.7")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
