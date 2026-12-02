@@ -12,7 +12,12 @@ import java.nio.charset.StandardCharsets
  */
 object SingBoxConfigBuilder {
     fun buildOutbound(profile: CandidateProfile): JSONObject {
-        return when (profile.protocol.lowercase()) {
+        val declaredProtocol = profile.protocol.lowercase()
+        val uriProtocol = profile.rawUri.substringBefore("://").lowercase()
+        require(declaredProtocol == uriProtocol) {
+            "Profile protocol does not match its share URI"
+        }
+        return when (declaredProtocol) {
             "vless" -> buildVless(profile.rawUri)
             "vmess" -> buildVmess(profile.rawUri)
             "trojan" -> buildTrojan(profile.rawUri)
@@ -71,7 +76,10 @@ object SingBoxConfigBuilder {
         val host = source.optString("add")
         val port = source.optInt("port")
         val uuid = source.optString("id")
-        require(host.isNotBlank() && port in 1..65535 && uuid.isNotBlank())
+        require(host.isNotBlank() && host.none { it.isWhitespace() } &&
+            port in 1..65535 && uuid.isNotBlank()) {
+            "VMess server, port or UUID is invalid"
+        }
         val result = JSONObject()
             .put("type", "vmess")
             .put("tag", "proxy")
@@ -124,8 +132,14 @@ object SingBoxConfigBuilder {
         val method = credentials.substringBefore(':')
         val password = credentials.substringAfter(':', "")
         val parsedEndpoint = URI("ss://${endpoint}")
-        require(method.isNotBlank() && password.isNotBlank())
-        require(parsedEndpoint.host != null && parsedEndpoint.port in 1..65535)
+        require(method.isNotBlank() && password.isNotBlank()) {
+            "Shadowsocks method or password is missing"
+        }
+        require(!parsedEndpoint.host.isNullOrBlank() &&
+            parsedEndpoint.host.none { it.isWhitespace() } &&
+            parsedEndpoint.port in 1..65535) {
+            "Shadowsocks server or port is invalid"
+        }
         return JSONObject()
             .put("type", "shadowsocks")
             .put("tag", "proxy")
