@@ -56,14 +56,16 @@ class TelegramConfigSource(context: Context) {
                     m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
                 }
 
-            LINK_REGEX.findAll(text)
+            // Limit parsing work per public feed; Telegram content is untrusted input.
+            LINK_REGEX.findAll(text).take(MAX_CANDIDATES_PER_SOURCE)
                 .map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }
                 .mapNotNull(::parseCandidate)
                 .forEach(candidates::add)
         }
 
         if (successfulSources == 0) error("No Telegram source could be reached")
-        val unique = candidates.distinctBy { it.id }
+        // Keep probing bounded even if a feed publishes thousands of share links.
+        val unique = candidates.distinctBy { it.id }.take(MAX_CANDIDATES_TOTAL)
         unique.forEach { saveEncrypted(it.id, it.rawUri) }
         return probeAndRank(unique)
     }
@@ -242,6 +244,8 @@ class TelegramConfigSource(context: Context) {
         )
         private const val KEY_ALIAS = "alivpn_profiles_aes"
         private const val MAX_CHANNEL_BYTES = 2 * 1024 * 1024
+        private const val MAX_CANDIDATES_PER_SOURCE = 40
+        private const val MAX_CANDIDATES_TOTAL = 100
         private val LINK_REGEX =
             Regex("(?i)(?:vless|vmess|ss|trojan)://[^\\s<>\"']{8,8192}")
     }
