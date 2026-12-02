@@ -168,8 +168,8 @@ private fun AliVpnHome(
 
             Spacer(Modifier.height(24.dp))
             InfoRow("پروفایل‌های پیدا شده", profileCount.toString())
-            InfoRow("منبع", "@ProxyMtAlpha")
-            InfoRow("پروتکل", "VLESS / VMess / SS")
+            InfoRow("منابع", "۲ کانال تلگرام")
+            InfoRow("پروتکل", "VLESS / VMess / SS / Trojan")
             Button(
                 onClick = { refresh() },
                 enabled = !isRefreshing,
