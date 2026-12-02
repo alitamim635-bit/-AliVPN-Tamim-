@@ -132,6 +132,11 @@ class TelegramConfigSource(context: Context) {
         return generator.generateKey()
     }
 
+    /**
+     * Measures only whether a TCP socket can reach the advertised host:port.
+     * This is a rough endpoint-reachability ranking, NOT a VPN handshake,
+     * protocol validation, TLS verification, or proof that a tunnel will work.
+     */
     private fun probeAndRank(profiles: List<CandidateProfile>): List<CandidateProfile> {
         if (profiles.isEmpty()) return emptyList()
         val pool = Executors.newFixedThreadPool(8)
