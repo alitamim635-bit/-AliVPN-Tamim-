@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Base64
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
@@ -145,7 +148,15 @@ class TelegramConfigSource(context: Context) {
                 Callable {
                     val started = System.nanoTime()
                     val reachable = runCatching {
-                        Socket().use { it.connect(InetSocketAddress(profile.server, profile.port), 2500) }
+                        // Telegram channel content is untrusted. Resolve once, reject
+                        // private/local destinations, and connect to that exact public IP
+                        // so the TCP probe cannot scan the device's LAN.
+                        val addresses = InetAddress.getAllByName(profile.server)
+                        val publicAddress = addresses.firstOrNull { isPublicInternetAddress(it) }
+                            ?: error("Server resolves only to non-public addresses")
+                        Socket().use {
+                            it.connect(InetSocketAddress(publicAddress, profile.port), 2500)
+                        }
                     }.isSuccess
                     profile.copy(
                         latencyMs = if (reachable) (System.nanoTime() - started) / 1_000_000 else null
@@ -160,6 +171,25 @@ class TelegramConfigSource(context: Context) {
         }
     }
 
+    private fun isPublicInternetAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
+            address.isLinkLocalAddress || address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) return false
+
+        val bytes = address.address.map { it.toInt() and 0xff }
+        if (address is Inet4Address) {
+            // Carrier-grade NAT (100.64.0.0/10) is not globally routable.
+            if (bytes[0] == 100 && bytes[1] in 64..127) return false
+            return true
+        }
+        if (address is Inet6Address) {
+            // IPv6 unique-local (fc00::/7) and deprecated site-local (fec0::/10).
+            if ((bytes[0] and 0xfe) == 0xfc) return false
+            if (bytes[0] == 0xfe && (bytes[1] and 0xc0) == 0xc0) return false
+        }
+        return true
+    }
     private fun parseCandidate(raw: String): CandidateProfile? {
         val protocol = raw.substringBefore("://").lowercase()
         if (protocol !in setOf("vless", "vmess", "ss", "trojan")) return null
