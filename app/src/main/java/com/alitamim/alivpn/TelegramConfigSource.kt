@@ -38,7 +38,7 @@ class TelegramConfigSource(context: Context) {
             val text = html
                 .replace("&amp;", "&")
                 .replace("&#38;", "&")
-                .replace("&quot;", "\\"")
+                .replace("&quot;", "\"")
                 .replace("&#39;", "'")
                 .replace("<[^>]+>".toRegex(), " ")
                 .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
@@ -136,7 +136,8 @@ class TelegramConfigSource(context: Context) {
                     ).toString(StandardCharsets.UTF_8)
                     JSONObject(decoded).optString("add")
                 }
-                "trojan" -> raw.substringAfter("://").substringAfterLast("@").substringBefore(":")\n                "ss" -> {
+                "trojan" -> raw.substringAfter("://").substringAfterLast("@").substringBefore(":")
+                "ss" -> {
                     val payload = raw.substringAfter("://").substringBefore('#')
                     val authority = if (payload.contains('@')) {
                         payload
@@ -162,7 +163,10 @@ class TelegramConfigSource(context: Context) {
     }
 
     companion object {
-        private val CHANNEL_URLS = listOf(\n            "https://t.me/s/ProxyMtAlpha",\n            "https://t.me/s/ConfigYab_FREE"\n        )
+        private val CHANNEL_URLS = listOf(
+            "https://t.me/s/ProxyMtAlpha",
+            "https://t.me/s/ConfigYab_FREE"
+        )
         private const val KEY_ALIAS = "alivpn_profiles_aes"
         private val LINK_REGEX =
             Regex("(?i)(?:vless|vmess|ss|trojan)://[^\\s<>\"']{8,8192}")
