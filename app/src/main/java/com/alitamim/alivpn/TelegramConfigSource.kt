@@ -4,7 +4,12 @@ import android.content.Context
 import android.util.Base64
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
 import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -21,7 +26,9 @@ data class CandidateProfile(
     val id: String,
     val protocol: String,
     val server: String,
-    val rawUri: String
+    val port: Int,
+    val rawUri: String,
+    val latencyMs: Long? = null
 )
 
 class TelegramConfigSource(context: Context) {
@@ -59,9 +66,9 @@ class TelegramConfigSource(context: Context) {
         }
 
         val found = allCandidates.distinctBy { it.id }
-        // Store only candidates that pass basic syntax checks. Values are encrypted at rest.
+        // Keep candidates encrypted locally; rank those whose TCP endpoint responds.
         found.forEach { profile -> saveEncrypted(profile.id, profile.rawUri) }
-        return found
+        return probeAndRank(found)
     }
 
     private fun downloadChannel(channelUrl: String): String {
@@ -120,48 +127,61 @@ class TelegramConfigSource(context: Context) {
         return generator.generateKey()
     }
 
-    private fun parseCandidate(raw: String): CandidateProfile? {
-        val protocol = raw.substringBefore("://").lowercase()
-        if (protocol !in setOf("vless", "vmess", "ss", "trojan")) return null
-        if (raw.length !in 20..8192) return null
-        if (raw.contains("allowInsecure=1", ignoreCase = true)) return null
-
-        val server = runCatching {
-            when (protocol) {
-                "vmess" -> {
-                    val payload = raw.substringAfter("://").substringBefore('#')
-                    val decoded = Base64.decode(
-                        payload + "=".repeat((4 - payload.length % 4) % 4),
-                        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-                    ).toString(StandardCharsets.UTF_8)
-                    JSONObject(decoded).optString("add")
+    private fun probeAndRank(profiles: List<CandidateProfile>): List<CandidateProfile> {
+        if (profiles.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(8)
+        return try {
+            val tasks = profiles.map { profile ->
+                Callable {
+                    val started = System.nanoTime()
+                    val reachable = runCatching {
+                        Socket().use { socket -> socket.connect(InetSocketAddress(profile.server, profile.port), 2500) }
+                    }.isSuccess
+                    profile.copy(latencyMs = if (reachable) (System.nanoTime() - started) / 1_000_000 else null)
                 }
-                "trojan" -> raw.substringAfter("://").substringAfterLast("@").substringBefore(":")
-                "ss" -> {
-                    val payload = raw.substringAfter("://").substringBefore('#')
-                    val authority = if (payload.contains('@')) {
-                        payload
-                    } else {
-                        val encoded = payload.substringBefore('?')
-                        val decoded = Base64.decode(
-                            encoded + "=".repeat((4 - encoded.length % 4) % 4),
-                            Base64.DEFAULT
-                        ).toString(StandardCharsets.UTF_8)
-                        decoded
-                    }
-                    authority.substringAfterLast('@').substringBefore(':')
-                }
-                else -> raw.substringAfter('@').substringBefore(':')
             }
-        }.getOrNull()?.trim().orEmpty()
-
-        if (server.isBlank() || server.any { it.isWhitespace() }) return null
-        val id = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(raw.toByteArray(StandardCharsets.UTF_8))
-            .take(12).joinToString("") { "%02x".format(it) }
-        return CandidateProfile(id, protocol, server, raw)
+            pool.invokeAll(tasks).map { it.get() }
+                .sortedWith(compareBy<CandidateProfile> { it.latencyMs == null }.thenBy { it.latencyMs ?: Long.MAX_VALUE })
+        } finally { pool.shutdownNow() }
     }
 
+    private fun parseCandidate(raw: String): CandidateProfile? {
+        val protocol = raw.substringBefore(\"://\").lowercase()
+        if (protocol !in setOf(\"vless\", \"vmess\", \"ss\", \"trojan\")) return null
+        if (raw.length !in 20..8192 || raw.contains(\"allowInsecure=1\", ignoreCase = true)) return null
+        val endpoint = runCatching {
+            when (protocol) {
+                \"vmess\" -> {
+                    val payload = raw.substringAfter(\"://\").substringBefore('#')
+                    val bytes = runCatching { Base64.decode(payload + \"=\".repeat((4 - payload.length % 4) % 4), Base64.URL_SAFE or Base64.NO_WRAP) }
+                        .getOrElse { Base64.decode(payload, Base64.DEFAULT) }
+                    val json = JSONObject(String(bytes, StandardCharsets.UTF_8))
+                    json.optString(\"add\") to json.optString(\"port\").toInt()
+                }
+                \"ss\" -> {
+                    val payload = raw.substringAfter(\"://\").substringBefore('#')
+                    val authority = if (payload.contains('@')) payload.substringBefore('?') else {
+                        val encoded = payload.substringBefore('?')
+                        val bytes = Base64.decode(encoded + \"=\".repeat((4 - encoded.length % 4) % 4), Base64.DEFAULT)
+                        String(bytes, StandardCharsets.UTF_8)
+                    }
+                    val parsed = URI(\"ss://\" + authority.substringAfterLast('@'))
+                    parsed.host to parsed.port
+                }
+                \"vless\", \"trojan\" -> {
+                    val parsed = URI(raw.substringBefore('#'))
+                    parsed.host to parsed.port
+                }
+                else -> null
+            }
+        }.getOrNull() ?: return null
+        val server = endpoint.first?.trim().orEmpty()
+        val port = endpoint.second
+        if (server.isBlank() || server.any { it.isWhitespace() } || port !in 1..65535) return null
+        val id = java.security.MessageDigest.getInstance(\"SHA-256\")
+            .digest(raw.toByteArray(StandardCharsets.UTF_8)).take(12).joinToString(\"\") { \"%02x\".format(it) }
+        return CandidateProfile(id, protocol, server, port, raw)
+    }
     companion object {
         private val CHANNEL_URLS = listOf(
             "https://t.me/s/ProxyMtAlpha",
