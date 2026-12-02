@@ -77,7 +77,20 @@ class TelegramConfigSource(context: Context) {
             if (connection.responseCode !in 200..299) {
                 error("Telegram returned HTTP " + connection.responseCode)
             }
-            connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            connection.inputStream.use { input ->
+                // Public channel previews can grow without bound. Keep refresh memory use predictable.
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_CHANNEL_BYTES) { "Telegram channel preview is too large" }
+                    output.write(buffer, 0, count)
+                }
+                String(output.toByteArray(), StandardCharsets.UTF_8)
+            }
         } finally {
             connection.disconnect()
         }
@@ -193,6 +206,7 @@ class TelegramConfigSource(context: Context) {
             "https://t.me/s/ConfigYab_FREE"
         )
         private const val KEY_ALIAS = "alivpn_profiles_aes"
+        private const val MAX_CHANNEL_BYTES = 2 * 1024 * 1024
         private val LINK_REGEX =
             Regex("(?i)(?:vless|vmess|ss|trojan)://[^\\s<>\"']{8,8192}")
     }
