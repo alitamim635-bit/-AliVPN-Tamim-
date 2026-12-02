@@ -74,6 +74,7 @@ private fun AliVpnHome(
 ) {
     var isRequested by remember { mutableStateOf(false) }
     var profileCount by remember { mutableStateOf(0) }
+    var bestServer by remember { mutableStateOf("هنوز بررسی نشده") }
     var sourceStatus by remember { mutableStateOf("در حال دریافت فهرست سرورها…") }
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -85,10 +86,18 @@ private fun AliVpnHome(
             isRefreshing = false
             result.onSuccess { profiles ->
                 profileCount = profiles.size
+                val best = profiles.firstOrNull { it.latencyMs != null }
+                bestServer = if (best != null) {
+                    "${best.server}:${best.port}  •  ${best.latencyMs} ms  •  ${best.protocol.uppercase()}"
+                } else {
+                    "هیچ سروری پاسخ نداد"
+                }
                 sourceStatus = if (profiles.isEmpty()) {
                     "پروفایل معتبری در آخرین بررسی پیدا نشد"
+                } else if (best != null) {
+                    "${profiles.size} پروفایل بررسی شد؛ کمترین زمان پاسخ ${best.latencyMs} ms"
                 } else {
-                    "${profiles.size} پروفایل شناسایی و رمزگذاری شد"
+                    "${profiles.size} پروفایل پیدا شد؛ اما هیچ‌کدام پاسخ TCP ندادند"
                 }
             }.onFailure {
                 sourceStatus = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید"
@@ -168,6 +177,7 @@ private fun AliVpnHome(
 
             Spacer(Modifier.height(24.dp))
             InfoRow("پروفایل‌های پیدا شده", profileCount.toString())
+            InfoRow("بهترین پاسخ TCP", bestServer)
             InfoRow("منابع", "۳ کانال تلگرام")
             InfoRow("پروتکل", "VLESS / VMess / SS / Trojan")
             Button(
