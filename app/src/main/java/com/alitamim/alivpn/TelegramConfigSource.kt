@@ -8,19 +8,17 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import java.net.URL
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
 /**
- * Reads public share links from Telegram's public channel preview.
- *
- * This only discovers and stores candidate profiles. It does NOT start a VPN tunnel,
- * prove that a remote server is trustworthy, or guarantee that a profile works.
+ * Reads public share links from Telegram public channel previews.
+ * This discovers and ranks candidates only; it does not create a VPN tunnel.
  */
 data class CandidateProfile(
     val id: String,
@@ -36,7 +34,7 @@ class TelegramConfigSource(context: Context) {
     private val prefs = appContext.getSharedPreferences("discovered_profiles", Context.MODE_PRIVATE)
 
     fun refresh(): List<CandidateProfile> {
-        val allCandidates = mutableListOf<CandidateProfile>()
+        val candidates = mutableListOf<CandidateProfile>()
         var successfulSources = 0
 
         CHANNEL_URLS.forEach { channelUrl ->
@@ -48,27 +46,23 @@ class TelegramConfigSource(context: Context) {
                 .replace("&quot;", "\"")
                 .replace("&#39;", "'")
                 .replace("<[^>]+>".toRegex(), " ")
-                .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
-                    match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
+                .replace("&#x([0-9a-fA-F]+);".toRegex()) { m ->
+                    m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
                 }
-                .replace("&#([0-9]+);".toRegex()) { match ->
-                    match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
+                .replace("&#([0-9]+);".toRegex()) { m ->
+                    m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
                 }
 
             LINK_REGEX.findAll(text)
                 .map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }
                 .mapNotNull(::parseCandidate)
-                .forEach(allCandidates::add)
+                .forEach(candidates::add)
         }
 
-        if (successfulSources == 0) {
-            throw IllegalStateException("No Telegram source could be reached")
-        }
-
-        val found = allCandidates.distinctBy { it.id }
-        // Keep candidates encrypted locally; rank those whose TCP endpoint responds.
-        found.forEach { profile -> saveEncrypted(profile.id, profile.rawUri) }
-        return probeAndRank(found)
+        if (successfulSources == 0) error("No Telegram source could be reached")
+        val unique = candidates.distinctBy { it.id }
+        unique.forEach { saveEncrypted(it.id, it.rawUri) }
+        return probeAndRank(unique)
     }
 
     private fun downloadChannel(channelUrl: String): String {
@@ -81,7 +75,7 @@ class TelegramConfigSource(context: Context) {
         }
         return try {
             if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("Telegram returned HTTP ${connection.responseCode}")
+                error("Telegram returned HTTP " + connection.responseCode)
             }
             connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
         } finally {
@@ -105,14 +99,12 @@ class TelegramConfigSource(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(rawUri.toByteArray(StandardCharsets.UTF_8))
-        val packed = cipher.iv + encrypted
-        prefs.edit().putString(id, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(id, Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)).apply()
     }
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-
         val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         val spec = android.security.keystore.KeyGenParameterSpec.Builder(
             KEY_ALIAS,
@@ -135,38 +127,45 @@ class TelegramConfigSource(context: Context) {
                 Callable {
                     val started = System.nanoTime()
                     val reachable = runCatching {
-                        Socket().use { socket -> socket.connect(InetSocketAddress(profile.server, profile.port), 2500) }
+                        Socket().use { it.connect(InetSocketAddress(profile.server, profile.port), 2500) }
                     }.isSuccess
-                    profile.copy(latencyMs = if (reachable) (System.nanoTime() - started) / 1_000_000 else null)
+                    profile.copy(
+                        latencyMs = if (reachable) (System.nanoTime() - started) / 1_000_000 else null
+                    )
                 }
             }
             pool.invokeAll(tasks).map { it.get() }
-                .sortedWith(compareBy<CandidateProfile> { it.latencyMs == null }.thenBy { it.latencyMs ?: Long.MAX_VALUE })
-        } finally { pool.shutdownNow() }
+                .sortedWith(compareBy<CandidateProfile> { it.latencyMs == null }
+                    .thenBy { it.latencyMs ?: Long.MAX_VALUE })
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     private fun parseCandidate(raw: String): CandidateProfile? {
         val protocol = raw.substringBefore("://").lowercase()
         if (protocol !in setOf("vless", "vmess", "ss", "trojan")) return null
         if (raw.length !in 20..8192 || raw.contains("allowInsecure=1", ignoreCase = true)) return null
+
         val endpoint = runCatching {
             when (protocol) {
                 "vmess" -> {
                     val payload = raw.substringAfter("://").substringBefore('#')
+                    val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
                     val bytes = runCatching {
-                        Base64.decode(payload + "=".repeat((4 - payload.length % 4) % 4), Base64.URL_SAFE or Base64.NO_WRAP)
-                    }.getOrElse { Base64.decode(payload, Base64.DEFAULT) }
+                        Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP)
+                    }.getOrElse { Base64.decode(padded, Base64.DEFAULT) }
                     val json = JSONObject(String(bytes, StandardCharsets.UTF_8))
                     json.optString("add") to json.optString("port").toInt()
                 }
                 "ss" -> {
-                    val payload = raw.substringAfter("://").substringBefore('#')
-                    val authority = if (payload.contains('@')) payload.substringBefore('?') else {
-                        val encoded = payload.substringBefore('?')
-                        val bytes = Base64.decode(encoded + "=".repeat((4 - encoded.length % 4) % 4), Base64.DEFAULT)
-                        String(bytes, StandardCharsets.UTF_8)
+                    val payload = raw.substringAfter("://").substringBefore('#').substringBefore('?')
+                    val authority = if (payload.contains('@')) payload else {
+                        val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
+                        String(Base64.decode(padded, Base64.DEFAULT), StandardCharsets.UTF_8)
                     }
-                    val parsed = URI("ss://" + authority.substringAfterLast('@'))
+                    val hostPort = authority.substringAfterLast('@')
+                    val parsed = URI("ss://" + hostPort)
                     parsed.host to parsed.port
                 }
                 "vless", "trojan" -> {
@@ -176,13 +175,16 @@ class TelegramConfigSource(context: Context) {
                 else -> null
             }
         }.getOrNull() ?: return null
+
         val server = endpoint.first?.trim().orEmpty()
         val port = endpoint.second
         if (server.isBlank() || server.any { it.isWhitespace() } || port !in 1..65535) return null
         val id = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(raw.toByteArray(StandardCharsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+            .digest(raw.toByteArray(StandardCharsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it) }
         return CandidateProfile(id, protocol, server, port, raw)
     }
+
     companion object {
         private val CHANNEL_URLS = listOf(
             "https://t.me/s/ProxyMtAlpha",
