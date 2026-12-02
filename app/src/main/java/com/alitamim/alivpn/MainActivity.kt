@@ -1,6 +1,9 @@
 package com.alitamim.alivpn
 
 import android.os.Bundle
+import android.net.VpnService
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.Executors
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,14 +57,35 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            var vpnPermissionStatus by remember { mutableStateOf("برای شروع، مجوز VPN اندروید لازم است") }
+            val vpnPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                vpnPermissionStatus = if (result.resultCode == RESULT_OK) {
+                    "مجوز VPN صادر شد؛ موتور اتصال هنوز باید راه‌اندازی شود"
+                } else {
+                    "مجوز VPN صادر نشد"
+                }
+            }
             MaterialTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    AliVpnHome { onComplete ->
-                        configExecutor.execute {
-                            val result = runCatching { TelegramConfigSource(applicationContext).refresh() }
-                            runOnUiThread { onComplete(result) }
+                    AliVpnHome(
+                        refreshConfigs = { onComplete ->
+                            configExecutor.execute {
+                                val result = runCatching { TelegramConfigSource(applicationContext).refresh() }
+                                runOnUiThread { onComplete(result) }
+                            }
+                        },
+                        permissionStatus = vpnPermissionStatus,
+                        requestVpnPermission = {
+                            val intent = VpnService.prepare(this@MainActivity)
+                            if (intent == null) {
+                                vpnPermissionStatus = "مجوز VPN قبلاً صادر شده؛ موتور اتصال هنوز آماده نیست"
+                            } else {
+                                vpnPermissionLauncher.launch(intent)
+                            }
                         }
-                    }
+                    )
                 }
             }
         }
@@ -70,9 +94,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AliVpnHome(
-    refreshConfigs: ((Result<List<CandidateProfile>>) -> Unit) -> Unit
+    refreshConfigs: ((Result<List<CandidateProfile>>) -> Unit) -> Unit,
+    permissionStatus: String,
+    requestVpnPermission: () -> Unit
 ) {
-    var isRequested by remember { mutableStateOf(false) }
     var profileCount by remember { mutableStateOf(0) }
     var bestServer by remember { mutableStateOf("هنوز بررسی نشده") }
     var sourceStatus by remember { mutableStateOf("در حال دریافت فهرست سرورها…") }
@@ -147,20 +172,20 @@ private fun AliVpnHome(
 
             Spacer(Modifier.height(28.dp))
             Text(
-                if (isRequested) "درخواست اتصال ثبت شد" else "هنوز متصل نیستید",
+                "هنوز متصل نیستید",
                 color = Color.White,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "موتور اتصال VPN هنوز پیکربندی نشده است",
+                permissionStatus,
                 color = Muted,
                 fontSize = 12.sp
             )
             Spacer(Modifier.height(28.dp))
 
             Button(
-                onClick = { isRequested = !isRequested },
+                onClick = requestVpnPermission,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -169,7 +194,7 @@ private fun AliVpnHome(
                 )
             ) {
                 Text(
-                    if (isRequested) "لغو درخواست آزمایشی" else "اتصال آزمایشی",
+                    "دریافت مجوز VPN",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
