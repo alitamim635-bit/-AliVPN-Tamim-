@@ -80,7 +80,7 @@ private fun AliVpnHome(
     fun refresh() {
         if (isRefreshing) return
         isRefreshing = true
-        sourceStatus = "در حال بررسی کانال ProxyMtAlpha…"
+        sourceStatus = "در حال بررسی ۳ کانال تلگرام…"
         refreshConfigs { result ->
             isRefreshing = false
             result.onSuccess { profiles ->
@@ -168,7 +168,7 @@ private fun AliVpnHome(
 
             Spacer(Modifier.height(24.dp))
             InfoRow("پروفایل‌های پیدا شده", profileCount.toString())
-            InfoRow("منابع", "۲ کانال تلگرام")
+            InfoRow("منابع", "۳ کانال تلگرام")
             InfoRow("پروتکل", "VLESS / VMess / SS / Trojan")
             Button(
                 onClick = { refresh() },
