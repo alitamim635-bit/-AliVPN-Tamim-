@@ -25,7 +25,9 @@ object SingBoxConfigBuilder {
         val uri = URI(raw.substringBefore('#'))
         val query = queryMap(uri.rawQuery)
         val userId = decode(uri.rawUserInfo.orEmpty()).substringBefore(':')
-        require(userId.isNotBlank())
+        require(!uri.host.isNullOrBlank()) { "VLESS server host is missing" }
+        require(uri.port in 1..65535) { "VLESS server port is invalid" }
+        require(userId.isNotBlank()) { "VLESS UUID is missing" }
         val result = JSONObject()
             .put("type", "vless")
             .put("tag", "proxy")
@@ -45,7 +47,9 @@ object SingBoxConfigBuilder {
         val uri = URI(raw.substringBefore('#'))
         val query = queryMap(uri.rawQuery)
         val password = decode(uri.rawUserInfo.orEmpty())
-        require(password.isNotBlank())
+        require(!uri.host.isNullOrBlank()) { "Trojan server host is missing" }
+        require(uri.port in 1..65535) { "Trojan server port is invalid" }
+        require(password.isNotBlank()) { "Trojan password is missing" }
         val result = JSONObject()
             .put("type", "trojan")
             .put("tag", "proxy")
@@ -170,6 +174,8 @@ object SingBoxConfigBuilder {
         }.toMap()
     }
 
+    // URLDecoder follows HTML form rules and converts '+' to a space. Share URIs
+    // use URI percent-encoding, where '+' is a literal plus unless encoded as %2B.
     private fun decode(value: String): String =
-        URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+        URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
 }
