@@ -1,0 +1,138 @@
+package com.alitamim.alivpn
+
+import android.content.Context
+import android.util.Base64
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Reads public share links from Telegram's public channel preview.
+ *
+ * This only discovers and stores candidate profiles. It does NOT start a VPN tunnel,
+ * prove that a remote server is trustworthy, or guarantee that a profile works.
+ */
+data class CandidateProfile(
+    val id: String,
+    val protocol: String,
+    val server: String,
+    val rawUri: String
+)
+
+class TelegramConfigSource(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("discovered_profiles", Context.MODE_PRIVATE)
+
+    fun refresh(): List<CandidateProfile> {
+        val connection = (URL(CHANNEL_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AliVPN/0.3")
+            setRequestProperty("Accept", "text/html")
+        }
+
+        val html = try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Telegram returned HTTP ${connection.responseCode}")
+            }
+            connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+
+        val text = html
+            .replace("&amp;", "&")
+            .replace("&#38;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("<[^>]+>".toRegex(), " ")
+            .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
+                match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
+            }
+            .replace("&#([0-9]+);".toRegex()) { match ->
+                match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
+            }
+
+        val found = LINK_REGEX.findAll(text)
+            .map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }
+            .distinct()
+            .mapNotNull(::parseCandidate)
+            .toList()
+
+        // Store only candidates that pass basic syntax checks. Values are encrypted at rest.
+        found.forEach { profile -> saveEncrypted(profile.id, profile.rawUri) }
+        return found
+    }
+
+    fun storedProfileIds(): Set<String> = prefs.all.keys
+
+    private fun saveEncrypted(id: String, rawUri: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val encrypted = cipher.doFinal(rawUri.toByteArray(StandardCharsets.UTF_8))
+        val packed = cipher.iv + encrypted
+        prefs.edit().putString(id, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+
+        val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun parseCandidate(raw: String): CandidateProfile? {
+        val protocol = raw.substringBefore("://").lowercase()
+        if (protocol !in setOf("vless", "vmess", "ss")) return null
+        if (raw.length !in 20..8192) return null
+        if (raw.contains("allowInsecure=1", ignoreCase = true)) return null
+
+        val server = runCatching {
+            when (protocol) {
+                "vmess" -> {
+                    val payload = raw.substringAfter("://").substringBefore('#')
+                    val decoded = Base64.decode(
+                        payload + "=".repeat((4 - payload.length % 4) % 4),
+                        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                    ).toString(StandardCharsets.UTF_8)
+                    JSONObject(decoded).optString("add")
+                }
+                "ss" -> raw.substringAfter("://").substringBefore('@')
+                    .substringAfterLast('@').substringBefore(':')
+                else -> raw.substringAfter('@').substringBefore(':')
+            }
+        }.getOrNull()?.trim().orEmpty()
+
+        if (server.isBlank() || server.any { it.isWhitespace() }) return null
+        val id = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(StandardCharsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it) }
+        return CandidateProfile(id, protocol, server, raw)
+    }
+
+    companion object {
+        private const val CHANNEL_URL = "https://t.me/s/ProxyMtAlpha"
+        private const val KEY_ALIAS = "alivpn_profiles_aes"
+        private val LINK_REGEX =
+            Regex("(?i)(?:vless|vmess|ss)://[^\\s<>\"']{8,8192}")
+    }
+}
