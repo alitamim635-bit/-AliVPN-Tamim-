@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ConfigRefreshWorker.schedule(applicationContext)
         setContent {
             var vpnPermissionStatus by remember { mutableStateOf("برای شروع، مجوز VPN اندروید لازم است") }
             val vpnPermissionLauncher = rememberLauncherForActivityResult(
