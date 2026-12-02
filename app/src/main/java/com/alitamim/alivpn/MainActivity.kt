@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
                 vpnPermissionStatus = if (result.resultCode == RESULT_OK) {
-                    "مجوز VPN صادر شد؛ موتور اتصال هنوز باید راه‌اندازی شود"
+                    "مجوز VPN صادر شد؛ اتصال واقعی هنوز آماده نیست"
                 } else {
                     "مجوز VPN صادر نشد"
                 }
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                         requestVpnPermission = {
                             val intent = VpnService.prepare(this@MainActivity)
                             if (intent == null) {
-                                vpnPermissionStatus = "مجوز VPN قبلاً صادر شده؛ موتور اتصال هنوز آماده نیست"
+                                vpnPermissionStatus = "مجوز VPN صادر است؛ موتور اتصال هنوز آماده نیست"
                             } else {
                                 vpnPermissionLauncher.launch(intent)
                             }
@@ -117,14 +117,14 @@ private fun AliVpnHome(
                 profileCount = convertibleProfiles.size
                 val best = convertibleProfiles.firstOrNull { it.latencyMs != null }
                 bestServer = if (best != null) {
-                    "${best.server}:${best.port}  •  ${best.latencyMs} ms  •  ${best.protocol.uppercase()}"
+                    "${best.server}:${best.port}  •  ${best.latencyMs} ms  •  ${best.protocol.uppercase()} (TCP)"
                 } else {
-                    "هیچ سروری پاسخ نداد"
+                    "هیچ مقصد TCP پاسخ نداد"
                 }
                 sourceStatus = if (profiles.isEmpty()) {
                     "پروفایل معتبری در آخرین بررسی پیدا نشد"
                 } else if (best != null) {
-                    "${convertibleProfiles.size} کانفیگ قابل تبدیل؛ کمترین زمان پاسخ ${best.latencyMs} ms"
+                    "${convertibleProfiles.size} کانفیگ قابل تبدیل؛ کمترین پاسخ TCP ${best.latencyMs} ms؛ اتصال پروکسی تأیید نشده"
                 } else {
                     "${convertibleProfiles.size} کانفیگ قابل تبدیل پیدا شد؛ اما هیچ‌کدام پاسخ TCP ندادند"
                 }
@@ -153,7 +153,7 @@ private fun AliVpnHome(
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text("اتصال امن، ساده و سریع", color = Muted, fontSize = 14.sp)
+            Text("مدیریت سرورهای رایگان • اتصال در حال توسعه", color = Muted, fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             Text(sourceStatus, color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(54.dp))
@@ -198,7 +198,7 @@ private fun AliVpnHome(
                 )
             ) {
                 Text(
-                    "دریافت مجوز VPN",
+                    "درخواست مجوز VPN (اتصال هنوز فعال نیست)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
@@ -206,7 +206,7 @@ private fun AliVpnHome(
 
             Spacer(Modifier.height(24.dp))
             InfoRow("کانفیگ‌های قابل تبدیل", profileCount.toString())
-            InfoRow("بهترین پاسخ TCP", bestServer)
+            InfoRow("کمترین تأخیر TCP (آزمایشی)", bestServer)
             InfoRow("منابع", "۴ کانال تلگرام")
             InfoRow("پروتکل", "VLESS / VMess / SS / Trojan")
             Button(
