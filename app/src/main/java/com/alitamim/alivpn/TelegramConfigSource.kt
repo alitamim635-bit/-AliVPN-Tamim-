@@ -146,29 +146,30 @@ class TelegramConfigSource(context: Context) {
     }
 
     private fun parseCandidate(raw: String): CandidateProfile? {
-        val protocol = raw.substringBefore(\"://\").lowercase()
-        if (protocol !in setOf(\"vless\", \"vmess\", \"ss\", \"trojan\")) return null
-        if (raw.length !in 20..8192 || raw.contains(\"allowInsecure=1\", ignoreCase = true)) return null
+        val protocol = raw.substringBefore("://").lowercase()
+        if (protocol !in setOf("vless", "vmess", "ss", "trojan")) return null
+        if (raw.length !in 20..8192 || raw.contains("allowInsecure=1", ignoreCase = true)) return null
         val endpoint = runCatching {
             when (protocol) {
-                \"vmess\" -> {
-                    val payload = raw.substringAfter(\"://\").substringBefore('#')
-                    val bytes = runCatching { Base64.decode(payload + \"=\".repeat((4 - payload.length % 4) % 4), Base64.URL_SAFE or Base64.NO_WRAP) }
-                        .getOrElse { Base64.decode(payload, Base64.DEFAULT) }
+                "vmess" -> {
+                    val payload = raw.substringAfter("://").substringBefore('#')
+                    val bytes = runCatching {
+                        Base64.decode(payload + "=".repeat((4 - payload.length % 4) % 4), Base64.URL_SAFE or Base64.NO_WRAP)
+                    }.getOrElse { Base64.decode(payload, Base64.DEFAULT) }
                     val json = JSONObject(String(bytes, StandardCharsets.UTF_8))
-                    json.optString(\"add\") to json.optString(\"port\").toInt()
+                    json.optString("add") to json.optString("port").toInt()
                 }
-                \"ss\" -> {
-                    val payload = raw.substringAfter(\"://\").substringBefore('#')
+                "ss" -> {
+                    val payload = raw.substringAfter("://").substringBefore('#')
                     val authority = if (payload.contains('@')) payload.substringBefore('?') else {
                         val encoded = payload.substringBefore('?')
-                        val bytes = Base64.decode(encoded + \"=\".repeat((4 - encoded.length % 4) % 4), Base64.DEFAULT)
+                        val bytes = Base64.decode(encoded + "=".repeat((4 - encoded.length % 4) % 4), Base64.DEFAULT)
                         String(bytes, StandardCharsets.UTF_8)
                     }
-                    val parsed = URI(\"ss://\" + authority.substringAfterLast('@'))
+                    val parsed = URI("ss://" + authority.substringAfterLast('@'))
                     parsed.host to parsed.port
                 }
-                \"vless\", \"trojan\" -> {
+                "vless", "trojan" -> {
                     val parsed = URI(raw.substringBefore('#'))
                     parsed.host to parsed.port
                 }
@@ -178,8 +179,8 @@ class TelegramConfigSource(context: Context) {
         val server = endpoint.first?.trim().orEmpty()
         val port = endpoint.second
         if (server.isBlank() || server.any { it.isWhitespace() } || port !in 1..65535) return null
-        val id = java.security.MessageDigest.getInstance(\"SHA-256\")
-            .digest(raw.toByteArray(StandardCharsets.UTF_8)).take(12).joinToString(\"\") { \"%02x\".format(it) }
+        val id = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(StandardCharsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
         return CandidateProfile(id, protocol, server, port, raw)
     }
     companion object {
