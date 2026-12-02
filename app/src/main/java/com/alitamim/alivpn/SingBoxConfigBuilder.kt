@@ -87,7 +87,10 @@ object SingBoxConfigBuilder {
             source.optString("fp").takeIf { it.isNotBlank() }?.let { tlsQuery["fp"] = it }
             result.put("tls", tlsObject(tlsQuery, false))
         }
-        val network = source.optString("net")
+        val network = source.optString("net").ifBlank { "tcp" }.lowercase()
+        require(network in setOf("tcp", "ws", "grpc")) {
+            "Unsupported VMess transport: $network"
+        }
         if (network == "ws" || network == "grpc") {
             val transport = JSONObject().put("type", network)
             val path = source.optString("path")
@@ -149,7 +152,11 @@ object SingBoxConfigBuilder {
     }
 
     private fun transportObject(query: Map<String, String>): JSONObject? {
-        return when (query["type"] ?: query["network"]) {
+        val type = (query["type"] ?: query["network"]).orEmpty().ifBlank { "tcp" }.lowercase()
+        require(type in setOf("tcp", "ws", "grpc", "httpupgrade")) {
+            "Unsupported transport: $type"
+        }
+        return when (type) {
             "ws" -> {
                 val transport = JSONObject().put("type", "ws")
                 query["path"]?.takeIf { it.isNotBlank() }?.let { transport.put("path", it) }
