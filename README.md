@@ -6,7 +6,7 @@ An independent Android VPN app project by Ali Tamim.
 
 The Persian Compose starter screen and automatic discovery of public Telegram share links are implemented. The app stores discovered raw profile links encrypted with Android Keystore AES-GCM and performs a basic TCP reachability ranking.
 
-The feature branch now declares the Android sing-box libbox 1.14.0 runtime dependency from the upstream singbox-android/libbox JitPack project. The upstream project distributes its matching AAR through GitHub Releases and documents the JitPack dependency.
+The feature branch now declares the Android sing-box libbox 1.14.7 runtime dependency from the upstream singbox-android/libbox JitPack project. The upstream project distributes its matching AAR through GitHub Releases and documents the JitPack dependency.
 
 **Important:** Declaring the libbox dependency does not mean a working VPN connection exists. The app still needs the libbox service bridge, Android VPN/TUN descriptor integration, foreground-service lifecycle, configuration validation, and real-device testing. TCP reachability is not a proxy handshake and does not prove a profile works. No working VPN server or private peer configuration is included in this repository. Do not display a connected state until the engine reports a live tunnel.
 
