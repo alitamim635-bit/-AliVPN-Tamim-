@@ -12,8 +12,8 @@ android {
         applicationId = "com.alitamim.alivpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     buildTypes {
@@ -45,14 +45,13 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Official embeddable WireGuard for Android tunnel engine.
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    // sing-box Android libbox runtime; service lifecycle/TUN bridge is the next integration step.
+    implementation("com.github.singbox-android:libbox:1.14.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
