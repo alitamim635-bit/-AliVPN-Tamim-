@@ -110,8 +110,11 @@ private fun AliVpnHome(
         refreshConfigs { result ->
             isRefreshing = false
             result.onSuccess { profiles ->
-                profileCount = profiles.size
-                val best = profiles.firstOrNull { it.latencyMs != null }
+                val convertibleProfiles = profiles.filter {
+                    runCatching { SingBoxConfigBuilder.buildOutbound(it) }.isSuccess
+                }
+                profileCount = convertibleProfiles.size
+                val best = convertibleProfiles.firstOrNull { it.latencyMs != null }
                 bestServer = if (best != null) {
                     "${best.server}:${best.port}  •  ${best.latencyMs} ms  •  ${best.protocol.uppercase()}"
                 } else {
@@ -120,9 +123,9 @@ private fun AliVpnHome(
                 sourceStatus = if (profiles.isEmpty()) {
                     "پروفایل معتبری در آخرین بررسی پیدا نشد"
                 } else if (best != null) {
-                    "${profiles.size} پروفایل بررسی شد؛ کمترین زمان پاسخ ${best.latencyMs} ms"
+                    "${convertibleProfiles.size} کانفیگ قابل تبدیل؛ کمترین زمان پاسخ ${best.latencyMs} ms"
                 } else {
-                    "${profiles.size} پروفایل پیدا شد؛ اما هیچ‌کدام پاسخ TCP ندادند"
+                    "${convertibleProfiles.size} کانفیگ قابل تبدیل پیدا شد؛ اما هیچ‌کدام پاسخ TCP ندادند"
                 }
             }.onFailure {
                 sourceStatus = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید"
@@ -201,7 +204,7 @@ private fun AliVpnHome(
             }
 
             Spacer(Modifier.height(24.dp))
-            InfoRow("پروفایل‌های پیدا شده", profileCount.toString())
+            InfoRow("کانفیگ‌های قابل تبدیل", profileCount.toString())
             InfoRow("بهترین پاسخ TCP", bestServer)
             InfoRow("منابع", "۳ کانال تلگرام")
             InfoRow("پروتکل", "VLESS / VMess / SS / Trojan")
