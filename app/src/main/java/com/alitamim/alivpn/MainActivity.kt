@@ -1,6 +1,7 @@
 package com.alitamim.alivpn
 
 import android.os.Bundle
+import java.util.concurrent.Executors
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,12 +44,19 @@ private val Panel = Color(0xFF171717)
 private val Muted = Color(0xFFAAAAAA)
 
 class MainActivity : ComponentActivity() {
+    private val configExecutor = Executors.newSingleThreadExecutor()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    AliVpnHome()
+                    AliVpnHome { onComplete ->
+                        configExecutor.execute {
+                            val result = runCatching { TelegramConfigSource(applicationContext).refresh() }
+                            runOnUiThread { onComplete(result) }
+                        }
+                    }
                 }
             }
         }
@@ -55,8 +64,34 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AliVpnHome() {
+private fun AliVpnHome(
+    refreshConfigs: ((Result<List<CandidateProfile>>) -> Unit) -> Unit
+) {
     var isRequested by remember { mutableStateOf(false) }
+    var profileCount by remember { mutableStateOf(0) }
+    var sourceStatus by remember { mutableStateOf("در حال دریافت فهرست سرورها…") }
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        if (isRefreshing) return
+        isRefreshing = true
+        sourceStatus = "در حال بررسی کانال ProxyMtAlpha…"
+        refreshConfigs { result ->
+            isRefreshing = false
+            result.onSuccess { profiles ->
+                profileCount = profiles.size
+                sourceStatus = if (profiles.isEmpty()) {
+                    "پروفایل معتبری در آخرین بررسی پیدا نشد"
+                } else {
+                    "${profiles.size} پروفایل شناسایی و رمزگذاری شد"
+                }
+            }.onFailure {
+                sourceStatus = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید"
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -76,6 +111,8 @@ private fun AliVpnHome() {
                 fontWeight = FontWeight.Bold
             )
             Text("اتصال امن، ساده و سریع", color = Muted, fontSize = 14.sp)
+            Spacer(Modifier.height(12.dp))
+            Text(sourceStatus, color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(54.dp))
 
             Box(
@@ -125,12 +162,23 @@ private fun AliVpnHome() {
             }
 
             Spacer(Modifier.height(24.dp))
-            InfoRow("سرور", "انتخاب نشده")
-            InfoRow("پروتکل", "در انتظار پیکربندی")
-            InfoRow("اشتراک", "رایگان")
+            InfoRow("پروفایل‌های پیدا شده", profileCount.toString())
+            InfoRow("منبع", "@ProxyMtAlpha")
+            InfoRow("پروتکل", "VLESS / VMess / SS")
+            Button(
+                onClick = { refresh() },
+                enabled = !isRefreshing,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Panel,
+                    contentColor = Gold
+                )
+            ) {
+                Text(if (isRefreshing) "در حال به‌روزرسانی…" else "به‌روزرسانی فهرست سرورها")
+            }
             Spacer(Modifier.weight(1f))
             Text(
-                "ALI TAMIM  •  VERSION 0.1.0",
+                "ALI TAMIM  •  VERSION 0.4.0",
                 color = Muted,
                 fontSize = 10.sp
             )
