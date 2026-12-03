@@ -30,9 +30,18 @@ This document is the implementation checklist for wiring the upstream `io.nekoha
 - The UI only shows connected while the engine service is confirmed running.
 - No private profile URI, UUID, password, key, or server credential is written to logs or committed to Git.
 
-## Current limitation
+## Current implementation status
 
-AliVPN currently discovers public Telegram share links, encrypts stored raw links with Android Keystore AES-GCM, converts supported links to outbound JSON, and ranks candidates using a TCP connect probe. The app does not yet implement the libbox `PlatformInterface`, TUN bridge, engine start/stop lifecycle, or proxy-level health checks. Therefore it is not yet a functional VPN client.
+The `feature/wireguard-engine` branch now includes an initial libbox-backed Android service, a `PlatformInterface` implementation, Android TUN establishment from libbox `TunOptions`, socket protection through `VpnService.protect(fd)`, a foreground notification, CommandServer start/stop callbacks, and a single-button UI flow that saves the automatically selected candidate and starts the service after Android VPN consent.
+
+Still unverified and required before release:
+
+- The latest Android Gradle build must complete successfully against the exact libbox 1.14.7 artifact.
+- The service's reduced platform callbacks and network-interface discovery must be validated on a real Android device; default-interface monitoring currently provides an initial snapshot only.
+- A routed HTTPS health check must confirm traffic passes through the proxy before the UI can claim internet connectivity. A successful CommandServer start alone confirms only that the local engine accepted and started the configuration.
+- DNS, IPv4/IPv6 routing, network handoff, revoke/stop cleanup, and a known-good proxy handshake must be tested on-device.
+
+Until these checks pass, treat this branch as an integration build, not a verified release APK.
 
 Public free proxy endpoints are third-party operated and may be malicious, unstable, or unavailable. Never promise privacy or anonymity based on their use.
 
