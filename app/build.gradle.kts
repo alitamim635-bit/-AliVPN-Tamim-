@@ -12,8 +12,8 @@ android {
         applicationId = "com.alitamim.alivpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.1"
+        versionCode = 8
+        versionName = "0.5.2"
         // Build only for modern Android ARM64 phones to avoid bundling
         // three unused native sing-box runtimes in the APK.
         ndk {
