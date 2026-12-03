@@ -43,7 +43,7 @@ class AliVpnApplication : Application() {
             logMaxLines = 1000
             debug = false
             appVersion = "5"
-            appMarketingVersion = "0.4.2"
+            appMarketingVersion = "0.5.0"
             platformMetadata = JSONObject().apply {
                 put("os", "Android")
                 put("sdk", Build.VERSION.SDK_INT)
@@ -63,17 +63,7 @@ class AliVpnApplication : Application() {
         runCatching { ensureLibboxInitialized() }
             .onFailure { Log.e("AliVPN", "libbox initialization failed", it) }
 
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-        val request = PeriodicWorkRequestBuilder<TelegramRefreshWorker>(
-            6, TimeUnit.HOURS
-        ).setConstraints(constraints).build()
-
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "alivpn-telegram-refresh",
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
+        // VPN Gate server discovery now runs on demand from the home screen.
+        // Do not schedule the old Telegram/VLESS config refresh in the background.
     }
 }
