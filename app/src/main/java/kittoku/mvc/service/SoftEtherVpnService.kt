@@ -35,7 +35,12 @@ internal const val NOTIFICATION_DISCONNECT_ID = 3
 internal const val NOTIFICATION_CERTIFICATE_ID = 4
 
 
-internal class SoftEtherVpnService : VpnService() {
+class SoftEtherVpnService : VpnService() {
+    companion object {
+        @Volatile var isConnected: Boolean = false
+        @Volatile var lastError: String? = null
+        @Volatile var isStopping: Boolean = false
+    } : VpnService() {
     private lateinit var notificationManager: NotificationManagerCompat
     private var client: Controller? = null
 
@@ -44,6 +49,14 @@ internal class SoftEtherVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_VPN_CONNECT) {
+            isConnected = false
+            lastError = null
+            isStopping = false
+        } else {
+            isStopping = true
+            isConnected = false
+        }
         return if (ACTION_VPN_CONNECT == intent?.action ?: false) {
             client?.kill(null)
             client = Controller(createBridge()).also {
@@ -117,6 +130,8 @@ internal class SoftEtherVpnService : VpnService() {
     }
 
     internal fun notifyError(message: String) {
+        lastError = message
+        isConnected = false
         notifyMessage(message,
             NOTIFICATION_ERROR_ID,
             NOTIFICATION_ERROR_CHANNEL
@@ -143,6 +158,7 @@ internal class SoftEtherVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        isConnected = false
         client?.kill(null)
         client = null
     }
