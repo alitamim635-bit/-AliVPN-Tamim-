@@ -250,7 +250,7 @@ private fun AliVpnHome(
                     .background(Color(0xFF101522), RoundedCornerShape(40.dp))
                     .padding(horizontal = 22.dp, vertical = 13.dp)
             ) {
-                Text("AliVPN  •  0.4.2", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("AliVPN  •  0.4.3", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(Modifier.weight(1.05f))
