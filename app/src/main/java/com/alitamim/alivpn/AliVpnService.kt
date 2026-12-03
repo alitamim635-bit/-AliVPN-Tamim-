@@ -43,12 +43,14 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             return START_NOT_STICKY
         }
         startForeground(NOTIFICATION_ID, buildNotification("در حال راه‌اندازی تونل"))
+        publishState(STATE_CONNECTING, "در حال راه‌اندازی موتور و تونل…")
         Thread {
             runCatching { startEngine() }
                 .onFailure { error ->
                     Log.e(TAG, "sing-box start failed", error)
+                    closeEngineResources()
                     publishState(STATE_ERROR, error.message ?: "خطای راه‌اندازی موتور")
-                    stopEngine()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
         }.start()
@@ -65,7 +67,8 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun onDestroy() {
-        stopEngine()
+        closeEngineResources()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
@@ -75,7 +78,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             ?: error("هیچ کانفیگ معتبری انتخاب نشده است")
 
         (application as AliVpnApplication).ensureLibboxInitialized()
-        stopEngine()
+        closeEngineResources()
         Libbox.promoteOOMDraft()
         Libbox.discardPowerReportDraft()
 
@@ -89,6 +92,12 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun stopEngine() {
+        closeEngineResources()
+        publishState(STATE_STOPPED, "غیرمتصل")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    private fun closeEngineResources() {
         val server = commandServer
         commandServer = null
         if (server != null) {
@@ -99,8 +108,6 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
         runCatching { tunnelDescriptor?.close() }
         tunnelDescriptor = null
-        publishState(STATE_STOPPED, "غیرمتصل")
-        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
@@ -309,6 +316,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val KEY_STATE = "vpn_state"
         const val KEY_STATE_MESSAGE = "vpn_state_message"
         const val STATE_STOPPED = "stopped"
+        const val STATE_CONNECTING = "connecting"
         const val STATE_CONNECTED = "connected"
         const val STATE_ERROR = "error"
         private const val TAG = "AliVPN"
