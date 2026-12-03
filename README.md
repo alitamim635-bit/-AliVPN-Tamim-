@@ -33,3 +33,6 @@ The upstream singbox-android/libbox project is licensed under GPL-3.0. Distribut
 ## Security
 
 Never commit passwords, private keys, API tokens, server credentials, or personal user data. Public free proxy profiles are operated by third parties; do not assume they provide privacy, anonymity, or trustworthy traffic handling.
+
+
+Latest SoftEther integration source revision: `d482d47ac7fc2ade181f43aa0413b2ef1ea661ad`.
