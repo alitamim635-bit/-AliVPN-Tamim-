@@ -11,6 +11,49 @@ import java.nio.charset.StandardCharsets
  * This only prepares configuration; a bundled libbox runtime is still required to connect.
  */
 object SingBoxConfigBuilder {
+    /**
+     * Builds a complete sing-box configuration around a discovered outbound.
+     * This is configuration assembly only; it does not start libbox or establish a TUN.
+     */
+    fun buildConfig(profile: CandidateProfile): JSONObject {
+        val proxy = buildOutbound(profile)
+        val outbounds = org.json.JSONArray()
+            .put(proxy)
+            .put(JSONObject().put("type", "direct").put("tag", "direct"))
+            .put(JSONObject().put("type", "block").put("tag", "block"))
+
+        val tun = JSONObject()
+            .put("type", "tun")
+            .put("tag", "tun-in")
+            .put("address", org.json.JSONArray().put("172.19.0.1/30").put("fdfe:dcba:9876::1/126"))
+            .put("mtu", 1400)
+            .put("auto_route", true)
+            .put("strict_route", true)
+            .put("stack", "mixed")
+            .put("sniff", true)
+
+        val dnsServers = org.json.JSONArray()
+            .put(JSONObject().put("type", "tls").put("tag", "remote-dns").put("server", "1.1.1.1"))
+            .put(JSONObject().put("type", "udp").put("tag", "direct-dns").put("server", "8.8.8.8"))
+
+        val routeRules = org.json.JSONArray()
+            .put(JSONObject().put("action", "sniff"))
+            .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
+
+        return JSONObject()
+            .put("log", JSONObject().put("level", "warn").put("timestamp", true))
+            .put("dns", JSONObject()
+                .put("servers", dnsServers)
+                .put("final", "remote-dns")
+                .put("strategy", "prefer_ipv4"))
+            .put("inbounds", org.json.JSONArray().put(tun))
+            .put("outbounds", outbounds)
+            .put("route", JSONObject()
+                .put("rules", routeRules)
+                .put("final", "proxy")
+                .put("auto_detect_interface", true))
+    }
+
     fun buildOutbound(profile: CandidateProfile): JSONObject {
         val declaredProtocol = profile.protocol.lowercase()
         val uriProtocol = profile.rawUri.substringBefore("://").lowercase()
