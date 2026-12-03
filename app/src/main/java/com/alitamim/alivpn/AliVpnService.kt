@@ -304,7 +304,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         error("User lookup is not supported by AliVPN")
     override fun lookupSFTPServer(): String = error("SFTP is not supported by AliVPN")
     override fun readSystemSSHHostKey(): String = error("SSH is not supported by AliVPN")
-    override fun tailscaleHostname(): String = "\${Build.MANUFACTURER} \${Build.MODEL}"
+    override fun tailscaleHostname(): String = Build.MANUFACTURER + " " + Build.MODEL
 
     override fun usePlatformBridge(): Boolean = false
     override fun createBridge(options: BridgeOptions?): BridgeSession =
