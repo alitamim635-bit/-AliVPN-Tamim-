@@ -12,6 +12,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Process
+import android.system.OsConstants
 import android.os.IBinder
 import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
@@ -181,7 +182,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val v6Ranges = options.inet6RouteRange
                 while (v6Ranges.hasNext()) {
                     val item = v6Ranges.next()
-                    builder.addRoute(item.address(), item.prefix())
+                    builder.addRoute(InetAddress.getByName(item.address()), item.prefix())
                 }
             }
             val include = options.includePackage
@@ -256,7 +257,16 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val item = LibboxNetworkInterface().apply {
                 this.name = name
                 index = javaInterface.index
-                mtu = runCatching { javaInterface.mtu }.getOrDefault(0)
+                mtu = runCatching { javaInterface.mtu }.getOrDefault(1500)
+                var interfaceFlags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+                } else {
+                    0
+                }
+                if (javaInterface.isLoopback) interfaceFlags = interfaceFlags or OsConstants.IFF_LOOPBACK
+                if (javaInterface.isPointToPoint) interfaceFlags = interfaceFlags or OsConstants.IFF_POINTOPOINT
+                if (javaInterface.supportsMulticast()) interfaceFlags = interfaceFlags or OsConstants.IFF_MULTICAST
+                flags = interfaceFlags
                 addresses = StringArray(javaInterface.interfaceAddresses.map {
                     it.address.hostAddress + "/" + it.networkPrefixLength
                 }.iterator())
