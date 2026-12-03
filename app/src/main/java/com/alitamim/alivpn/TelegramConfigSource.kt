@@ -247,7 +247,7 @@ class TelegramConfigSource(context: Context) {
     private fun decodeHtmlEntities(value: String): String = value
         .replace("&amp;", "&")
         .replace("&#38;", "&")
-        .replace("&quot;", "\\\"")
+        .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
             match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
@@ -258,7 +258,7 @@ class TelegramConfigSource(context: Context) {
 
     companion object {
         private val HREF_LINK_REGEX = Regex(
-            """(?i)href\\s*=\\s*["']((?:vless|vmess|ss|trojan)://[^"']{8,8192})["']"""
+            """(?i)href\s*=\s*["']((?:vless|vmess|ss|trojan)://[^"']{8,8192})["']"""
         )
         private val CHANNEL_URLS = listOf(
             "https://t.me/s/ProxyMtAlpha",
