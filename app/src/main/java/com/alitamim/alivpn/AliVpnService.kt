@@ -34,6 +34,9 @@ import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface as JavaNetworkInterface
 
 class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private var commandServer: CommandServer? = null
@@ -167,13 +170,13 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val exclude6 = options.inet6RouteExcludeAddress
                 while (exclude6.hasNext()) {
                     val item = exclude6.next()
-                    builder.excludeRoute(android.net.IpPrefix(item.address(), item.prefix()))
+                    builder.excludeRoute(android.net.IpPrefix(InetAddress.getByName(item.address()), item.prefix()))
                 }
             } else {
                 val v4Ranges = options.inet4RouteRange
                 while (v4Ranges.hasNext()) {
                     val item = v4Ranges.next()
-                    builder.addRoute(item.address(), item.prefix())
+                    builder.addRoute(InetAddress.getByName(item.address()), item.prefix())
                 }
                 val v6Ranges = options.inet6RouteRange
                 while (v6Ranges.hasNext()) {
