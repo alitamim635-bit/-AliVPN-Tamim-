@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
 import android.content.pm.PackageManager
 import android.net.VpnService
 import androidx.core.app.ActivityCompat
@@ -91,15 +92,17 @@ class SoftEtherVpnService : VpnService() {
     }
 
     private fun beForegrounded() {
-        arrayOf(
-            NOTIFICATION_ERROR_CHANNEL,
-            NOTIFICATION_RECONNECT_CHANNEL,
-            NOTIFICATION_DISCONNECT_CHANNEL,
-            NOTIFICATION_CERTIFICATE_CHANNEL,
-        ).map {
-            NotificationChannel(it, it, NotificationManager.IMPORTANCE_DEFAULT)
-        }.also {
-            notificationManager.createNotificationChannels(it)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            arrayOf(
+                NOTIFICATION_ERROR_CHANNEL,
+                NOTIFICATION_RECONNECT_CHANNEL,
+                NOTIFICATION_DISCONNECT_CHANNEL,
+                NOTIFICATION_CERTIFICATE_CHANNEL,
+            ).map {
+                NotificationChannel(it, it, NotificationManager.IMPORTANCE_DEFAULT)
+            }.also {
+                notificationManager.createNotificationChannels(it)
+            }
         }
 
         val pendingIntent = PendingIntent.getService(
