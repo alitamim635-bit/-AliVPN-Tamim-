@@ -186,6 +186,9 @@ class MainActivity : ComponentActivity() {
         if (kittoku.mvc.service.SoftEtherVpnService.isConnected) {
             status.value = "connected"
             message.value = "تونل SoftEther برقرار است"
+        } else if (status.value == "connected") {
+            status.value = "stopped"
+            message.value = "اتصال VPN قطع شده است"
         }
     }
 
