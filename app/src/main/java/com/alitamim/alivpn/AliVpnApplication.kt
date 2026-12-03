@@ -42,8 +42,8 @@ class AliVpnApplication : Application() {
             fixAndroidStack = true
             logMaxLines = 1000
             debug = false
-            appVersion = "4"
-            appMarketingVersion = "0.4.1"
+            appVersion = "5"
+            appMarketingVersion = "0.4.2"
             platformMetadata = JSONObject().apply {
                 put("os", "Android")
                 put("sdk", Build.VERSION.SDK_INT)
