@@ -261,10 +261,6 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     it.address.hostAddress + "/" + it.networkPrefixLength
                 }.iterator())
                 dnsServer = StringArray(properties.dnsServers.mapNotNull { it.hostAddress }.iterator())
-                dnsSearchDomain = StringArray(
-                    properties.domains?.split(Regex("[,\\s]+"))?.filter { it.isNotBlank() }
-                        .orEmpty().iterator()
-                )
                 gateway = StringArray(properties.routes
                     .filter { it.destination.prefixLength == 0 }
                     .mapNotNull { it.gateway?.hostAddress }
