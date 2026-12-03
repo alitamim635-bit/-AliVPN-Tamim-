@@ -158,6 +158,16 @@ class SoftEtherVpnService : VpnService() {
         stopSelf()
     }
 
+    override fun onRevoke() {
+        isStopping = true
+        isConnected = false
+        client?.kill(null)
+        client = null
+        stopForeground(true)
+        stopSelf()
+        super.onRevoke()
+    }
+
     override fun onDestroy() {
         isConnected = false
         client?.kill(null)
