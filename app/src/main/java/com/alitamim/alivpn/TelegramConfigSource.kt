@@ -43,7 +43,14 @@ class TelegramConfigSource(context: Context) {
         CHANNEL_URLS.forEach { channelUrl ->
             val html = runCatching { downloadChannel(channelUrl) }.getOrNull() ?: return@forEach
             successfulSources++
-            val text = html
+            // Telegram may publish share links only in anchor href attributes.
+            // Preserve those URLs before stripping HTML tags from the visible post text.
+            val htmlLinks = HREF_LINK_REGEX.findAll(html)
+                .map { it.groupValues[1] }
+                .map { decodeHtmlEntities(it) }
+                .toList()
+
+            val text = decodeHtmlEntities(html)
                 .replace("&amp;", "&")
                 .replace("&#38;", "&")
                 .replace("&quot;", "\"")
@@ -57,8 +64,10 @@ class TelegramConfigSource(context: Context) {
                 }
 
             // Limit parsing work per public feed; Telegram content is untrusted input.
-            LINK_REGEX.findAll(text).take(MAX_CANDIDATES_PER_SOURCE)
-                .map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }
+            (htmlLinks.asSequence() + LINK_REGEX.findAll(text).map { it.value })
+                .map { it.trim().trimEnd('.', ',', ';', ')', ']', '}') }
+                .distinct()
+                .take(MAX_CANDIDATES_PER_SOURCE)
                 .mapNotNull(::parseCandidate)
                 .forEach(candidates::add)
         }
@@ -235,7 +244,22 @@ class TelegramConfigSource(context: Context) {
         return CandidateProfile(id, protocol, server, port, raw)
     }
 
+    private fun decodeHtmlEntities(value: String): String = value
+        .replace("&amp;", "&")
+        .replace("&#38;", "&")
+        .replace("&quot;", "\\\"")
+        .replace("&#39;", "'")
+        .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
+            match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
+        }
+        .replace("&#([0-9]+);".toRegex()) { match ->
+            match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
+        }
+
     companion object {
+        private val HREF_LINK_REGEX = Regex(
+            """(?i)href\\s*=\\s*["']((?:vless|vmess|ss|trojan)://[^"']{8,8192})["']"""
+        )
         private val CHANNEL_URLS = listOf(
             "https://t.me/s/ProxyMtAlpha",
             "https://t.me/s/prrofile_purple",
