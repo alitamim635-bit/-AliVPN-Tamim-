@@ -228,7 +228,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
         val packages = packageManager.getPackagesForUid(owner.userId)
         owner.userName = packages?.firstOrNull() ?: ""
-        owner.setAndroidPackageNames(StringArray(packages?.toList()?.iterator() ?: emptyList<String>().iterator()))
+        owner.setAndroidPackageNames(StringArray(packages?.toList() ?: emptyList()))
         return owner
     }
 
@@ -271,12 +271,12 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 flags = interfaceFlags
                 addresses = StringArray(javaInterface.interfaceAddresses.map {
                     it.address.hostAddress + "/" + it.networkPrefixLength
-                }.iterator())
-                dnsServer = StringArray(properties.dnsServers.mapNotNull { it.hostAddress }.iterator())
+                })
+                dnsServer = StringArray(properties.dnsServers.mapNotNull { it.hostAddress })
                 gateway = StringArray(properties.routes
                     .filter { it.destination.prefixLength == 0 }
                     .mapNotNull { it.gateway?.hostAddress }
-                    .filter { it.isNotBlank() }.iterator())
+                    .filter { it.isNotBlank() })
                 type = when {
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
@@ -381,10 +381,11 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         override fun next(): LibboxNetworkInterface = iterator.next()
     }
 
-    private class StringArray(private val iterator: Iterator<String>) : StringIterator {
-        override fun len(): Int = 0
-        override fun hasNext(): Boolean = iterator.hasNext()
-        override fun next(): String = iterator.next()
+    private class StringArray(private val values: List<String>) : StringIterator {
+        private var index = 0
+        override fun len(): Int = values.size
+        override fun hasNext(): Boolean = index < values.size
+        override fun next(): String = values[index++]
     }
 
     companion object {
