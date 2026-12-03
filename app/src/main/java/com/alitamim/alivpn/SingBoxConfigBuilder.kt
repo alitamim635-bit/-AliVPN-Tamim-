@@ -30,7 +30,6 @@ object SingBoxConfigBuilder {
             .put("auto_route", true)
             .put("strict_route", true)
             .put("stack", "mixed")
-            .put("sniff", true)
 
         val dnsServers = org.json.JSONArray()
             .put(JSONObject().put("type", "tls").put("tag", "remote-dns").put("server", "1.1.1.1"))
