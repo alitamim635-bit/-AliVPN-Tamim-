@@ -214,8 +214,8 @@ private fun AliVpnHome(
                         "سرور خودکار انتخاب شد؛ پینگ تقریبی " + selected.latencyMs + " ms"
                     else -> "ذخیره تنظیمات سرور ناموفق بود"
                 }
-            }.onFailure {
-                serverStatus = "دریافت سرورها ناموفق بود"
+            }.onFailure { error ->
+                serverStatus = error.message?.take(150) ?: "دریافت سرورها ناموفق بود"
             }
         }
     }
