@@ -65,6 +65,21 @@ class TelegramConfigSource(context: Context) {
                 .forEach(candidates::add)
         }
 
+        // A public VLESS-only subscription is a fallback if Telegram previews are empty.
+        // The feed is untrusted: every entry is parsed and later ranked, never assumed alive.
+        SUBSCRIPTION_URLS.forEach { subscriptionUrl ->
+            val payload = runCatching { downloadSubscription(subscriptionUrl) }.getOrNull()
+                ?: return@forEach
+            successfulSources++
+            val decodedPayload = decodeSubscription(payload).replace(ZERO_WIDTH_REGEX, "")
+            LINK_REGEX.findAll(decodedPayload)
+                .map { it.value.trim().trimEnd('.', ',', ';', ')', ']', '}') }
+                .distinct()
+                .take(MAX_CANDIDATES_PER_SOURCE * 3)
+                .mapNotNull(::parseCandidate)
+                .forEach(candidates::add)
+        }
+
         if (successfulSources == 0) error("هیچ‌کدام از کانال‌های تلگرام قابل دریافت نبودند")
         if (candidates.isEmpty()) {
             error("کانال‌ها باز شدند، اما لینک سازگار VLESS / VMess / Trojan / Shadowsocks پیدا نشد")
@@ -73,6 +88,49 @@ class TelegramConfigSource(context: Context) {
         val unique = candidates.distinctBy { it.id }.take(MAX_CANDIDATES_TOTAL)
         unique.forEach { saveEncrypted(it.id, it.rawUri) }
         return probeAndRank(unique)
+    }
+
+    private fun downloadSubscription(subscriptionUrl: String): String {
+        val connection = (URL(subscriptionUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 12_000
+            readTimeout = 12_000
+            setRequestProperty("User-Agent", "AliVPN/0.4")
+            setRequestProperty("Accept", "text/plain")
+        }
+        return try {
+            if (connection.responseCode !in 200..299) {
+                error("Subscription returned HTTP " + connection.responseCode)
+            }
+            connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_SUBSCRIPTION_BYTES) { "Subscription is too large" }
+                    output.write(buffer, 0, count)
+                }
+                String(output.toByteArray(), StandardCharsets.UTF_8).trim()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun decodeSubscription(payload: String): String {
+        if (payload.contains("://")) return payload
+        val compact = payload.filterNot { it.isWhitespace() }
+        if (compact.length < 16 || compact.length > MAX_SUBSCRIPTION_BYTES) return payload
+        val padded = compact + "=".repeat((4 - compact.length % 4) % 4)
+        val decoded = runCatching {
+            String(Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP), StandardCharsets.UTF_8)
+        }.recoverCatching {
+            String(Base64.decode(padded, Base64.DEFAULT), StandardCharsets.UTF_8)
+        }.getOrNull()
+        return decoded?.takeIf { it.contains("://") } ?: payload
     }
 
     private fun decodeHtmlEntities(value: String): String =
@@ -260,6 +318,10 @@ class TelegramConfigSource(context: Context) {
         private val HREF_LINK_REGEX = Regex(
             """(?i)href\s*=\s*["']((?:vless|vmess|ss|trojan)://[^"']{8,8192})["']"""
         )
+        private val SUBSCRIPTION_URLS = listOf(
+            "https://raw.githubusercontent.com/imnocrew/vpn-configs/master/top100-vless.txt"
+        )
+        private const val MAX_SUBSCRIPTION_BYTES = 1024 * 1024
         private val CHANNEL_URLS = listOf(
             "https://t.me/s/ProxyMtAlpha",
             "https://t.me/s/prrofile_purple",
