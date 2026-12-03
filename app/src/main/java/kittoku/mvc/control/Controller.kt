@@ -129,6 +129,8 @@ internal class Controller(private val bridge: SharedBridge) {
                 it.launchJobRetrieve()
                 it.launchJobMain()
             }
+            // Report the session only after SoftEther, DHCP, ARP and Android TUN setup succeeded.
+            kittoku.mvc.service.SoftEtherVpnService.isConnected = true
 
             bridge.udpAccelerationConfig?.also {
                 incomingManager!!.launchJobUDP()
@@ -181,6 +183,7 @@ internal class Controller(private val bridge: SharedBridge) {
                     }
 
                     isClosing = true
+                    kittoku.mvc.service.SoftEtherVpnService.isConnected = false
 
                     cancelClients()
                     closeTerminals()
