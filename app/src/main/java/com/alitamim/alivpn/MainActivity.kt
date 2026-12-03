@@ -262,6 +262,8 @@ private fun AliVpnHome(
                 Text(serverStatus, color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 Text("سرورهای دریافت‌شده: $serverCount", color = Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable(enabled = !isBusy) { refreshServers() })
                 Spacer(Modifier.height(8.dp))
                 Text("سرور انتخابی: $selectedServer", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
