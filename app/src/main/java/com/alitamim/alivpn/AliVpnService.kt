@@ -92,10 +92,9 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         val server = CommandServer(this, this)
         commandServer = server
         server.start()
+        // Starting the command server is asynchronous. Do not report CONNECTED here:
+        // the Android TUN must first be successfully established in openTun().
         server.startOrReloadService(config, OverrideOptions())
-
-        publishState(STATE_CONNECTED, "موتور sing-box تونل را راه‌اندازی کرد")
-        updateNotification("تونل فعال است")
     }
 
     private fun stopEngine() {
@@ -201,6 +200,9 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             ?: error("Android did not establish the VPN TUN interface")
         tunnelDescriptor?.close()
         tunnelDescriptor = established
+        // Only publish connected after Android confirms that the TUN interface exists.
+        publishState(STATE_CONNECTED, "تونل اندروید برقرار شد؛ در حال بررسی مسیر سرور")
+        updateNotification("تونل اندروید برقرار شد")
         return established.fd
     }
 
