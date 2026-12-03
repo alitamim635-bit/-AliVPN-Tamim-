@@ -2,7 +2,6 @@ package kittoku.mvc.client
 
 import android.os.Build
 import kittoku.mvc.ControlMessage
-import com.alitamim.alivpn.R
 import kittoku.mvc.Result
 import kittoku.mvc.SharedBridge
 import kittoku.mvc.Where
@@ -170,7 +169,7 @@ internal class SoftEtherClient(private val bridge: SharedBridge) {
 
     private fun preparePropertyPack(): ByteArray {
         val pack = PropertyPack()
-        val appName = bridge.service.getText(R.string.app_name).toString()
+        val appName = "AliVPN"
 
         pack.intProperties[SEP_BUILD] = COMPATIBLE_BUILD
         pack.intProperties[SEP_VERSION] = COMPATIBLE_VERSION
