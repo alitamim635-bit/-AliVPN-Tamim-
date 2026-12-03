@@ -112,7 +112,7 @@ private fun AliVpnHome(
             isRefreshing = false
             result.onSuccess { profiles ->
                 val usable = profiles.filter {
-                    runCatching { SingBoxConfigBuilder.buildOutbound(it) }.isSuccess
+                    runCatching { SingBoxConfigBuilder.buildConfig(it) }.isSuccess
                 }
                 serverCount = usable.size.toString()
                 serverStatus = when {
