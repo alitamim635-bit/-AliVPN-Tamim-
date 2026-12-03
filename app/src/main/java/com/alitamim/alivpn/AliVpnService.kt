@@ -145,24 +145,24 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (v4Routes.hasNext()) {
                     while (v4Routes.hasNext()) {
                         val item = v4Routes.next()
-                        builder.addRoute(android.net.IpPrefix(item.address(), item.prefix()))
+                        builder.addRoute(InetAddress.getByName(item.address()), item.prefix())
                     }
                 } else if (options.inet4Address.hasNext()) {
-                    builder.addRoute("0.0.0.0", 0)
+                    builder.addRoute(InetAddress.getByName("0.0.0.0"), 0)
                 }
                 val v6Routes = options.inet6RouteAddress
                 if (v6Routes.hasNext()) {
                     while (v6Routes.hasNext()) {
                         val item = v6Routes.next()
-                        builder.addRoute(item.address(), item.prefix())
+                        builder.addRoute(InetAddress.getByName(item.address()), item.prefix())
                     }
                 } else if (options.inet6Address.hasNext()) {
-                    builder.addRoute("::", 0)
+                    builder.addRoute(InetAddress.getByName("::"), 0)
                 }
                 val exclude4 = options.inet4RouteExcludeAddress
                 while (exclude4.hasNext()) {
                     val item = exclude4.next()
-                    builder.excludeRoute(android.net.IpPrefix(item.address(), item.prefix()))
+                    builder.excludeRoute(android.net.IpPrefix(InetAddress.getByName(item.address()), item.prefix()))
                 }
                 val exclude6 = options.inet6RouteExcludeAddress
                 while (exclude6.hasNext()) {
