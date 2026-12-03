@@ -40,7 +40,8 @@ class SoftEtherVpnService : VpnService() {
         @Volatile var isConnected: Boolean = false
         @Volatile var lastError: String? = null
         @Volatile var isStopping: Boolean = false
-    } : VpnService() {
+    }
+
     private lateinit var notificationManager: NotificationManagerCompat
     private var client: Controller? = null
 
