@@ -43,25 +43,18 @@ class TelegramConfigSource(context: Context) {
         CHANNEL_URLS.forEach { channelUrl ->
             val html = runCatching { downloadChannel(channelUrl) }.getOrNull() ?: return@forEach
             successfulSources++
-            // Telegram may publish share links only in anchor href attributes.
-            // Preserve those URLs before stripping HTML tags from the visible post text.
-            val htmlLinks = HREF_LINK_REGEX.findAll(html)
-                .map { it.groupValues[1] }
-                .map { decodeHtmlEntities(it) }
-                .toList()
 
-            val text = decodeHtmlEntities(html)
-                .replace("&amp;", "&")
-                .replace("&#38;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("<[^>]+>".toRegex(), " ")
-                .replace("&#x([0-9a-fA-F]+);".toRegex()) { m ->
-                    m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
-                }
-                .replace("&#([0-9]+);".toRegex()) { m ->
-                    m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
-                }
+            // Telegram may store share links only in anchor href attributes.
+            // Scan raw HTML, href values, and visible message text before stripping tags.
+            val decodedHtml = decodeHtmlEntities(html)
+            val visibleText = decodedHtml.replace("<[^>]+>".toRegex(), " ")
+            val hrefValues = HREF_REGEX.findAll(decodedHtml).map { it.groupValues[1] }.toList()
+            val searchableContent = buildString {
+                append(decodedHtml)
+                append('\n')
+                append(visibleText)
+                hrefValues.forEach { append('\n').append(it) }
+            }.replace(ZERO_WIDTH_REGEX, "")
 
             // Limit parsing work per public feed; Telegram content is untrusted input.
             (htmlLinks.asSequence() + LINK_REGEX.findAll(text).map { it.value })
@@ -78,6 +71,22 @@ class TelegramConfigSource(context: Context) {
         unique.forEach { saveEncrypted(it.id, it.rawUri) }
         return probeAndRank(unique)
     }
+
+    private fun decodeHtmlEntities(value: String): String =
+        value
+            .replace("&amp;", "&", ignoreCase = true)
+            .replace("&#38;", "&")
+            .replace("&quot;", "\\\"", ignoreCase = true)
+            .replace("&apos;", "'", ignoreCase = true)
+            .replace("&#39;", "'")
+            .replace("&lt;", "<", ignoreCase = true)
+            .replace("&gt;", ">", ignoreCase = true)
+            .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
+                match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
+            }
+            .replace("&#([0-9]+);".toRegex()) { match ->
+                match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
+            }
 
     private fun downloadChannel(channelUrl: String): String {
         val connection = (URL(channelUrl).openConnection() as HttpURLConnection).apply {
@@ -270,6 +279,8 @@ class TelegramConfigSource(context: Context) {
         private const val MAX_CHANNEL_BYTES = 2 * 1024 * 1024
         private const val MAX_CANDIDATES_PER_SOURCE = 40
         private const val MAX_CANDIDATES_TOTAL = 100
+        private val HREF_REGEX = Regex("(?is)\\bhref\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']")
+        private val ZERO_WIDTH_REGEX = Regex("[\\u200B-\\u200F\\uFEFF]")
         private val LINK_REGEX =
             Regex("(?i)(?:vless|vmess|ss|trojan)://[^\\s<>\"']{8,8192}")
     }
