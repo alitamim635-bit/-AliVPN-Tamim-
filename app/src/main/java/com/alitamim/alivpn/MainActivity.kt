@@ -202,16 +202,18 @@ private fun AliVpnHome(
         refreshConfigs { result ->
             isRefreshing = false
             result.onSuccess { profiles ->
+                // A failed TCP probe is not proof that a proxy configuration is invalid.
+                // Keep parseable candidates as a fallback and rank reachable ones first.
                 val usable = profiles.filter {
-                    it.latencyMs != null &&
-                        runCatching { SingBoxConfigBuilder.buildConfig(it) }.isSuccess
+                    runCatching { SingBoxConfigBuilder.buildConfig(it) }.isSuccess
                 }
                 serverCount = usable.size.toString()
                 val selected = usable.firstOrNull()
                 serverStatus = when {
                     selected == null -> "سرور پاسخ‌گو و قابل تبدیل پیدا نشد"
                     saveSelectedProfile(selected) ->
-                        "سرور خودکار انتخاب شد؛ پینگ تقریبی " + selected.latencyMs + " ms"
+                        if (selected.latencyMs != null) "سرور انتخاب شد؛ پینگ TCP تقریبی ${selected.latencyMs} ms"
+                        else "سرور انتخاب شد؛ پینگ TCP نامشخص است، اتصال واقعی بررسی می‌شود"
                     else -> "ذخیره تنظیمات سرور ناموفق بود"
                 }
             }.onFailure { error ->
