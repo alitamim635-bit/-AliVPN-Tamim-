@@ -2,6 +2,7 @@ package com.alitamim.alivpn
 
 import android.app.Notification
 import android.app.NotificationChannel
+import androidx.core.app.NotificationCompat
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -348,7 +349,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
-        return Notification.Builder(this, channelId)
+        return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("AliVPN")
             .setContentText(message)
