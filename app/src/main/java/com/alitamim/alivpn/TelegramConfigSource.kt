@@ -57,15 +57,18 @@ class TelegramConfigSource(context: Context) {
             }.replace(ZERO_WIDTH_REGEX, "")
 
             // Limit parsing work per public feed; Telegram content is untrusted input.
-            (htmlLinks.asSequence() + LINK_REGEX.findAll(text).map { it.value })
-                .map { it.trim().trimEnd('.', ',', ';', ')', ']', '}') }
+            LINK_REGEX.findAll(searchableContent)
+                .map { it.value.trim().trimEnd('.', ',', ';', ')', ']', '}') }
                 .distinct()
                 .take(MAX_CANDIDATES_PER_SOURCE)
                 .mapNotNull(::parseCandidate)
                 .forEach(candidates::add)
         }
 
-        if (successfulSources == 0) error("No Telegram source could be reached")
+        if (successfulSources == 0) error("هیچ‌کدام از کانال‌های تلگرام قابل دریافت نبودند")
+        if (candidates.isEmpty()) {
+            error("کانال‌ها باز شدند، اما لینک سازگار VLESS / VMess / Trojan / Shadowsocks پیدا نشد")
+        }
         // Keep probing bounded even if a feed publishes thousands of share links.
         val unique = candidates.distinctBy { it.id }.take(MAX_CANDIDATES_TOTAL)
         unique.forEach { saveEncrypted(it.id, it.rawUri) }
@@ -252,18 +255,6 @@ class TelegramConfigSource(context: Context) {
             .take(12).joinToString("") { "%02x".format(it) }
         return CandidateProfile(id, protocol, server, port, raw)
     }
-
-    private fun decodeHtmlEntities(value: String): String = value
-        .replace("&amp;", "&")
-        .replace("&#38;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&#x([0-9a-fA-F]+);".toRegex()) { match ->
-            match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: " "
-        }
-        .replace("&#([0-9]+);".toRegex()) { match ->
-            match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: " "
-        }
 
     companion object {
         private val HREF_LINK_REGEX = Regex(
