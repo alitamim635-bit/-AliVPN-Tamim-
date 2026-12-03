@@ -41,8 +41,7 @@ object AliSoftEtherConnector {
 
     fun disconnect(context: Context) {
         val app = context.applicationContext
-        ContextCompat.startForegroundService(
-            app,
+        app.startService(
             Intent(app, SoftEtherVpnService::class.java).setAction(ACTION_VPN_DISCONNECT)
         )
     }
