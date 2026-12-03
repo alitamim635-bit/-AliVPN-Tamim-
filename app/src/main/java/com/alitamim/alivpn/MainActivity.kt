@@ -1,15 +1,12 @@
 package com.alitamim.alivpn
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,280 +33,256 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.Image
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 
-private val Background = Color(0xFF060912)
 private val Muted = Color(0xFF737987)
 private val Green = Color(0xFF20C997)
 private val Gold = Color(0xFFE0A52B)
 
 class MainActivity : ComponentActivity() {
-    private val configExecutor = Executors.newSingleThreadExecutor()
-    private val connectionStatus = mutableStateOf(AliVpnService.STATE_STOPPED)
-    private val connectionMessage = mutableStateOf("برای شروع، سرور رایگان را دریافت می‌کنیم")
-    private val statusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            readConnectionState()
-        }
-    }
+    private val worker = Executors.newSingleThreadExecutor()
+    private val status = mutableStateOf("stopped")
+    private val message = mutableStateOf("در حال آماده‌سازی فهرست VPN Gate…")
+    private val serverLabel = mutableStateOf("در حال جست‌وجو…")
+    private val serverCount = mutableStateOf("—")
+    private val serverStatus = mutableStateOf("دریافت سرورهای رایگان VPN Gate")
+    private val candidates = mutableStateOf<List<VpnGateServer>>(emptyList())
+    private val busy = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ConfigRefreshWorker.schedule(applicationContext)
-        ContextCompat.registerReceiver(
-            this,
-            statusReceiver,
-            IntentFilter(AliVpnService.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        readConnectionState()
-
         setContent {
-            var permissionStatus by remember { mutableStateOf("برای شروع، مجوز VPN اندروید لازم است") }
-            var selectedServer by remember { mutableStateOf("در حال جست‌وجو…") }
-
+            var permissionMessage by remember { mutableStateOf("برای اتصال، مجوز VPN اندروید لازم است") }
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
                 if (result.resultCode == RESULT_OK) {
-                    startSavedConfig { message -> permissionStatus = message }
+                    beginConnection { permissionMessage = it }
                 } else {
-                    permissionStatus = "مجوز VPN صادر نشد"
+                    permissionMessage = "مجوز VPN صادر نشد"
                 }
             }
 
             MaterialTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     AliVpnHome(
-                        permissionStatus = permissionStatus,
-                        selectedServer = selectedServer,
-                        connectionStatus = connectionStatus.value,
-                        connectionMessage = connectionMessage.value,
+                        connectionStatus = status.value,
+                        connectionMessage = message.value,
+                        serverStatus = serverStatus.value,
+                        serverCount = serverCount.value,
+                        selectedServer = serverLabel.value,
+                        permissionStatus = permissionMessage,
+                        isBusy = busy.value,
                         toggleConnection = {
-                            if (connectionStatus.value == AliVpnService.STATE_CONNECTED ||
-                                connectionStatus.value == "connecting"
-                            ) {
-                                connectionStatus.value = "stopping"
-                                connectionMessage.value = "در حال قطع اتصال…"
-                                AliVpnService.stop(this@MainActivity)
+                            if (status.value == "connected" || status.value == "connecting") {
+                                AliSoftEtherConnector.disconnect(this@MainActivity)
+                                status.value = "stopped"
+                                message.value = "درخواست قطع اتصال ارسال شد"
                             } else {
-                                val config = getSharedPreferences(
-                                    AliVpnService.PREFS, MODE_PRIVATE
-                                ).getString(AliVpnService.KEY_CONFIG, null)
-                                if (config.isNullOrBlank()) {
-                                    permissionStatus = "هنوز سرور قابل استفاده‌ای پیدا نشده است"
-                                } else {
-                                    val intent = VpnService.prepare(this@MainActivity)
-                                    if (intent == null) {
-                                        startSavedConfig { message -> permissionStatus = message }
-                                    } else {
-                                        permissionLauncher.launch(intent)
-                                    }
-                                }
+                                val consent = VpnService.prepare(this@MainActivity)
+                                if (consent == null) beginConnection { permissionMessage = it }
+                                else permissionLauncher.launch(consent)
                             }
                         },
-                        refreshConfigs = { onComplete ->
-                            configExecutor.execute {
-                                val result = runCatching {
-                                    TelegramConfigSource(applicationContext).refresh()
-                                }
-                                runOnUiThread { onComplete(result) }
-                            }
-                        },
-                        saveSelectedProfile = { profile ->
-                            runCatching {
-                                val config = SingBoxConfigBuilder.buildConfig(profile).toString()
-                                getSharedPreferences(AliVpnService.PREFS, MODE_PRIVATE).edit()
-                                    .putString(AliVpnService.KEY_CONFIG, config)
-                                    .putString("selected_server", profile.server)
-                                    .apply()
-                                selectedServer = profile.server
-                            }.isSuccess
-                        }
+                        refreshServers = { refreshServerList() }
                     )
+                }
+            }
+        }
+        refreshServerList()
+    }
+
+    private fun refreshServerList() {
+        if (busy.value) return
+        busy.value = true
+        serverStatus.value = "در حال دریافت فهرست سرورهای VPN Gate…"
+        worker.execute {
+            val result = runCatching { kotlinx.coroutines.runBlocking { VpnGateRepository.refresh() } }
+            runOnUiThread {
+                busy.value = false
+                result.onSuccess { list ->
+                    candidates.value = list
+                    serverCount.value = list.size.toString()
+                    serverLabel.value = list.firstOrNull()?.let { "${it.country} • ${it.ip}" } ?: "—"
+                    serverStatus.value = "فهرست به‌روز شد؛ اتصال واقعی هنگام انتخاب سرور بررسی می‌شود"
+                    message.value = "آماده اتصال از طریق SoftEther"
+                }.onFailure { e ->
+                    serverStatus.value = e.message ?: "دریافت فهرست سرورها ناموفق بود"
+                    message.value = "اتصال به منبع VPN Gate برقرار نشد"
                 }
             }
         }
     }
 
-    private fun startSavedConfig(onMessage: (String) -> Unit) {
-        val config = getSharedPreferences(AliVpnService.PREFS, MODE_PRIVATE)
-            .getString(AliVpnService.KEY_CONFIG, null)
-        if (config.isNullOrBlank()) {
-            onMessage("کانفیگ سرور آماده نیست؛ فهرست را تازه‌سازی کن")
+    private fun beginConnection(onMessage: (String) -> Unit) {
+        if (busy.value) return
+        if (candidates.value.isEmpty()) {
+            onMessage("ابتدا فهرست سرورها را تازه‌سازی کن")
+            refreshServerList()
             return
         }
-        runCatching {
-            connectionStatus.value = "connecting"
-            connectionMessage.value = "در حال راه‌اندازی موتور و تونل…"
-            AliVpnService.start(this, config)
-            onMessage("درخواست اتصال ارسال شد")
-        }.onFailure {
-            connectionStatus.value = AliVpnService.STATE_ERROR
-            connectionMessage.value = it.message ?: "شروع سرویس ناموفق بود"
-            onMessage("شروع سرویس ناموفق بود")
+        busy.value = true
+        status.value = "connecting"
+        message.value = "در حال آزمایش و اتصال به سرورهای SoftEther…"
+        worker.execute {
+            var connected: VpnGateServer? = null
+            var failure = "هیچ سروری اتصال کامل را برقرار نکرد"
+            for (server in candidates.value.take(12)) {
+                runOnUiThread {
+                    serverLabel.value = "${server.country} • ${server.ip}"
+                    message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
+                }
+                try {
+                    AliSoftEtherConnector.connect(this, server)
+                    val tunnel = kotlinx.coroutines.runBlocking {
+                        AliSoftEtherConnector.awaitTunnel(100_000L)
+                    }
+                    if (!tunnel) {
+                        failure = kittoku.mvc.service.SoftEtherVpnService.lastError
+                            ?: "مذاکره SoftEther یا راه‌اندازی تونل ناموفق بود"
+                        AliSoftEtherConnector.disconnect(this)
+                        Thread.sleep(800)
+                        continue
+                    }
+                    val internet = kotlinx.coroutines.runBlocking {
+                        AliSoftEtherConnector.verifyInternet()
+                    }
+                    if (internet) {
+                        connected = server
+                        break
+                    }
+                    failure = "تونل ساخته شد اما آزمایش ترافیک اینترنت موفق نبود"
+                    AliSoftEtherConnector.disconnect(this)
+                    Thread.sleep(800)
+                } catch (e: Exception) {
+                    failure = e.message ?: "خطای اتصال"
+                    runCatching { AliSoftEtherConnector.disconnect(this) }
+                    Thread.sleep(800)
+                }
+            }
+            runOnUiThread {
+                busy.value = false
+                if (connected != null) {
+                    status.value = "connected"
+                    serverLabel.value = "${connected!!.country} • ${connected!!.ip}"
+                    message.value = "اتصال SoftEther برقرار و ترافیک اینترنت آزمایش شد"
+                } else {
+                    status.value = "error"
+                    message.value = failure
+                    serverStatus.value = "سرورهای بررسی‌شده پاسخ اتصال کامل ندادند؛ دوباره فهرست را تازه‌سازی کن"
+                }
+            }
         }
-    }
-
-    private fun readConnectionState() {
-        val prefs = getSharedPreferences(AliVpnService.PREFS, MODE_PRIVATE)
-        connectionStatus.value = prefs.getString(
-            AliVpnService.KEY_STATE, AliVpnService.STATE_STOPPED
-        ) ?: AliVpnService.STATE_STOPPED
-        connectionMessage.value = prefs.getString(
-            AliVpnService.KEY_STATE_MESSAGE, "غیرمتصل"
-        ) ?: "غیرمتصل"
     }
 
     override fun onResume() {
         super.onResume()
-        readConnectionState()
+        if (kittoku.mvc.service.SoftEtherVpnService.isConnected) {
+            status.value = "connected"
+            message.value = "تونل SoftEther برقرار است"
+        }
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(statusReceiver) }
-        configExecutor.shutdownNow()
+        worker.shutdownNow()
         super.onDestroy()
     }
 }
 
 @Composable
 private fun AliVpnHome(
-    permissionStatus: String,
-    selectedServer: String,
     connectionStatus: String,
     connectionMessage: String,
+    serverStatus: String,
+    serverCount: String,
+    selectedServer: String,
+    permissionStatus: String,
+    isBusy: Boolean,
     toggleConnection: () -> Unit,
-    refreshConfigs: ((Result<List<CandidateProfile>>) -> Unit) -> Unit,
-    saveSelectedProfile: (CandidateProfile) -> Boolean
+    refreshServers: () -> Unit
 ) {
-    var serverStatus by remember { mutableStateOf("در حال جست‌وجوی خودکار سرورها…") }
-    var serverCount by remember { mutableStateOf("—") }
-    var isRefreshing by remember { mutableStateOf(false) }
-
-    fun refresh() {
-        if (isRefreshing) return
-        isRefreshing = true
-        serverStatus = "در حال یافتن سرورهای رایگان…"
-        refreshConfigs { result ->
-            isRefreshing = false
-            result.onSuccess { profiles ->
-                // A failed TCP probe is not proof that a proxy configuration is invalid.
-                // Keep parseable candidates as a fallback and rank reachable ones first.
-                val usable = profiles.filter {
-                    runCatching { SingBoxConfigBuilder.buildConfig(it) }.isSuccess
-                }
-                serverCount = usable.size.toString()
-                val selected = usable.firstOrNull()
-                serverStatus = when {
-                    selected == null -> "سرور پاسخ‌گو و قابل تبدیل پیدا نشد"
-                    saveSelectedProfile(selected) ->
-                        if (selected.latencyMs != null) "سرور انتخاب شد؛ پینگ TCP تقریبی ${selected.latencyMs} ms"
-                        else "سرور انتخاب شد؛ پینگ TCP نامشخص است، اتصال واقعی بررسی می‌شود"
-                    else -> "ذخیره تنظیمات سرور ناموفق بود"
-                }
-            }.onFailure { error ->
-                serverStatus = error.message?.take(150) ?: "دریافت سرورها ناموفق بود"
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { refresh() }
-
-    val connected = connectionStatus == AliVpnService.STATE_CONNECTED
-    val connecting = connectionStatus == "connecting" || connectionStatus == "stopping"
-
+    val connected = connectionStatus == "connected"
+    val connecting = connectionStatus == "connecting"
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
             painter = painterResource(id = R.drawable.alivpn_background),
-            contentDescription = "پس‌زمینهٔ برفی AliVPN",
+            contentDescription = "پس‌زمینه AliVPN",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xCC050812))
-        )
+        Box(Modifier.fillMaxSize().background(Color(0xCC050812)))
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 34.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(Modifier.height(18.dp))
-            Box(
-                modifier = Modifier
-                    .border(1.dp, Gold, RoundedCornerShape(40.dp))
-                    .background(Color(0xFF101522), RoundedCornerShape(40.dp))
-                    .padding(horizontal = 22.dp, vertical = 13.dp)
-            ) {
-                Text("AliVPN  •  0.4.3", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .border(1.dp, Gold, RoundedCornerShape(40.dp))
+                        .background(Color(0xFF101522), RoundedCornerShape(40.dp))
+                        .padding(horizontal = 22.dp, vertical = 13.dp)
+                ) {
+                    Text("AliVPN • 0.5.0", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
-
-            Spacer(Modifier.weight(1.05f))
-            Box(
-                modifier = Modifier
-                    .size(250.dp)
-                    .background(Color(0xFF073A32).copy(alpha = 0.48f), CircleShape)
-                    .border(2.dp, Color(0xFF0D5A4A), CircleShape)
-                    .padding(17.dp)
-                    .border(3.dp, if (connected) Green else Gold, CircleShape)
-                    .clickable(enabled = !connecting) { toggleConnection() },
-                contentAlignment = Alignment.Center
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(250.dp)
+                        .background(Color(0xFF073A32).copy(alpha = 0.48f), CircleShape)
+                        .border(2.dp, Color(0xFF0D5A4A), CircleShape)
+                        .padding(17.dp)
+                        .border(3.dp, if (connected) Green else Gold, CircleShape)
+                        .clickable(enabled = !isBusy) { toggleConnection() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (connected) "■" else "⏻", color = Green, fontSize = 100.sp, fontWeight = FontWeight.Light)
+                }
+                Spacer(Modifier.height(26.dp))
                 Text(
-                    if (connected) "■" else "⏻",
-                    color = Green,
-                    fontSize = 100.sp,
-                    fontWeight = FontWeight.Light
+                    when {
+                        connected -> "متصل"
+                        connecting -> "در حال اتصال…"
+                        else -> "غیرمتصل"
+                    },
+                    color = if (connected) Green else Color.White,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold
                 )
+                Spacer(Modifier.height(12.dp))
+                Text(connectionMessage, color = Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                Text(serverStatus, color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("سرورهای دریافت‌شده: $serverCount", color = Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("سرور انتخابی: $selectedServer", color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(permissionStatus, color = Color(0xFFB5BAC5), fontSize = 12.sp)
             }
-
-            Spacer(Modifier.height(30.dp))
-            Text(
-                when {
-                    connected -> "متصل"
-                    connecting -> "در حال اتصال…"
-                    else -> "غیرمتصل"
-                },
-                color = if (connected) Green else Color.White,
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text("●", color = if (connected) Green else Muted, fontSize = 15.sp)
-            Spacer(Modifier.height(20.dp))
-            Text(connectionMessage, color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.height(10.dp))
-            Text(serverStatus, color = Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(10.dp))
-            Text("سرورهای پیدا شده: $serverCount", color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("سرور خودکار: $selectedServer", color = Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(10.dp))
-            Text(permissionStatus, color = Color(0xFFB5BAC5), fontSize = 12.sp)
-
-            Spacer(Modifier.weight(1f))
-            Text(
-                if (connected) "برای قطع اتصال، دکمه را لمس کن"
-                else if (isRefreshing) "در حال جست‌وجوی سرورها…" else "برای اتصال، دکمه سبز را لمس کن",
-                color = Muted,
-                fontSize = 12.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "پینگ فقط دسترسی TCP سرور را می‌سنجد؛ تضمین کیفیت یا حریم خصوصی نیست",
-                color = Color(0xFF8A6570),
-                fontSize = 10.sp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("ALI TAMIM", color = Color(0xFF555D6B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (connected) "برای قطع اتصال، دکمه را لمس کن"
+                    else if (isBusy) "در حال بررسی سرورها و اتصال…" else "برای اتصال، دکمه را لمس کن",
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "اتصال فقط پس از مذاکره SoftEther و بررسی دسترسی اینترنت تأیید می‌شود",
+                    color = Color(0xFF8A6570),
+                    fontSize = 10.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("ALI TAMIM", color = Color(0xFF555D6B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
