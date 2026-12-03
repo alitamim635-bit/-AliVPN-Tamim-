@@ -14,8 +14,6 @@ import android.os.Build
 import android.os.Process
 import android.os.IBinder
 import android.util.Log
-import io.nekohasekai.libbox.AutoRedirectHandler
-import io.nekohasekai.libbox.AutoRedirectSession
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
@@ -147,7 +145,7 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (v4Routes.hasNext()) {
                     while (v4Routes.hasNext()) {
                         val item = v4Routes.next()
-                        builder.addRoute(item.address(), item.prefix())
+                        builder.addRoute(android.net.IpPrefix(item.address(), item.prefix()))
                     }
                 } else if (options.inet4Address.hasNext()) {
                     builder.addRoute("0.0.0.0", 0)
@@ -310,12 +308,6 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun usePlatformBridge(): Boolean = false
     override fun createBridge(options: BridgeOptions?): BridgeSession =
         error("Bridge mode is not supported by AliVPN")
-    override fun usePlatformAutoRedirect(): Boolean = false
-    override fun createAutoRedirect(
-        options: ByteArray?,
-        handler: AutoRedirectHandler?
-    ): AutoRedirectSession = error("Auto redirect is not supported by AliVPN")
-
     override fun serviceStop() {
         stopEngine()
         stopSelf()
