@@ -7,7 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Process
 import android.os.IBinder
 import android.util.Log
 import io.nekohasekai.libbox.AutoRedirectHandler
@@ -22,6 +25,7 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
 import io.nekohasekai.libbox.NeighborUpdateListener
 import io.nekohasekai.libbox.NetworkInterfaceIterator
+import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import io.nekohasekai.libbox.Notification as LibboxNotification
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
@@ -203,13 +207,78 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         sourcePort: Int,
         destinationAddress: String,
         destinationPort: Int
-    ): ConnectionOwner = Libbox.findConnectionOwner(
-        ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort
-    )
+    ): ConnectionOwner {
+        val owner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val uid = getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
+                ipProtocol,
+                InetSocketAddress(sourceAddress, sourcePort),
+                InetSocketAddress(destinationAddress, destinationPort)
+            )
+            if (uid == Process.INVALID_UID) error("Connection owner was not found")
+            ConnectionOwner().also { it.userId = uid }
+        } else {
+            Libbox.findConnectionOwner(
+                ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort
+            )
+        }
+        val packages = packageManager.getPackagesForUid(owner.userId)
+        owner.userName = packages?.firstOrNull() ?: ""
+        owner.setAndroidPackageNames(StringArray(packages?.toList()?.iterator() ?: emptyList<String>().iterator()))
+        return owner
+    }
 
-    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
+        runCatching {
+            val manager = getSystemService(ConnectivityManager::class.java)
+            val network = manager.activeNetwork ?: return
+            val properties = manager.getLinkProperties(network) ?: return
+            val capabilities = manager.getNetworkCapabilities(network) ?: return
+            val name = properties.interfaceName ?: return
+            val index = JavaNetworkInterface.getByName(name)?.index ?: 0
+            val expensive = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            listener.updateDefaultInterface(name, index, expensive, false)
+        }.onFailure { Log.w(TAG, "Initial network interface discovery failed", it) }
+    }
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
-    override fun getInterfaces(): NetworkInterfaceIterator = EmptyNetworkInterfaceIterator()
+    override fun getInterfaces(): NetworkInterfaceIterator {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val javaInterfaces = runCatching {
+            JavaNetworkInterface.getNetworkInterfaces().toList()
+        }.getOrDefault(emptyList())
+        val result = mutableListOf<LibboxNetworkInterface>()
+        manager.allNetworks.forEach { network ->
+            val properties = manager.getLinkProperties(network) ?: return@forEach
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
+            val name = properties.interfaceName ?: return@forEach
+            val javaInterface = javaInterfaces.firstOrNull { it.name == name } ?: return@forEach
+            val item = LibboxNetworkInterface().apply {
+                this.name = name
+                index = javaInterface.index
+                mtu = runCatching { javaInterface.mtu }.getOrDefault(0)
+                addresses = StringArray(javaInterface.interfaceAddresses.map {
+                    it.address.hostAddress + "/" + it.networkPrefixLength
+                }.iterator())
+                dnsServer = StringArray(properties.dnsServers.mapNotNull { it.hostAddress }.iterator())
+                dnsSearchDomain = StringArray(
+                    properties.domains?.split(Regex("[,\\s]+"))?.filter { it.isNotBlank() }
+                        .orEmpty().iterator()
+                )
+                gateway = StringArray(properties.routes
+                    .filter { it.destination.prefixLength == 0 }
+                    .mapNotNull { it.gateway?.hostAddress }
+                    .filter { it.isNotBlank() }.iterator())
+                type = when {
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+                    else -> Libbox.InterfaceTypeOther
+                }
+                metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            }
+            result.add(item)
+        }
+        return NetworkInterfaceArray(result.iterator())
+    }
     override fun underNetworkExtension(): Boolean = false
     override fun includeAllNetworks(): Boolean = false
     override fun readWIFIState(): WIFIState? = null
@@ -301,10 +370,17 @@ class AliVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         sendBroadcast(Intent(ACTION_STATE_CHANGED).setPackage(packageName))
     }
 
-    private class EmptyNetworkInterfaceIterator : NetworkInterfaceIterator {
-        override fun hasNext(): Boolean = false
-        override fun next(): io.nekohasekai.libbox.NetworkInterface =
-            error("No network interface entry")
+    private class NetworkInterfaceArray(
+        private val iterator: Iterator<LibboxNetworkInterface>
+    ) : NetworkInterfaceIterator {
+        override fun hasNext(): Boolean = iterator.hasNext()
+        override fun next(): LibboxNetworkInterface = iterator.next()
+    }
+
+    private class StringArray(private val iterator: Iterator<String>) : StringIterator {
+        override fun len(): Int = 0
+        override fun hasNext(): Boolean = iterator.hasNext()
+        override fun next(): String = iterator.next()
     }
 
     companion object {
