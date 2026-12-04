@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
                                         items(candidates.value, key = { it.ip }) { server ->
                                             Text(
                                                 text = "${server.country} • ${server.ip}  |  ${server.pingMs} ms",
-                                                modifier = Modifier.fillMaxSize().clickable {
+                                                modifier = Modifier.fillMaxWidth().clickable {
                                                     selectedIp.value = server.ip
                                                     serverLabel.value = "${server.country} • ${server.ip}"
                                                     settingsOpen = false
