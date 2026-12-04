@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Public Telegram sources for AliVPN config discovery. This registry does not itself fetch, validate, or connect to proxies.",
+  "sources": [
+    {
+      "username": "ProxyMtAlpha",
+      "feedUrl": "https://t.me/s/ProxyMtAlpha",
+      "status": "public_preview_found",
+      "protocolsObserved": [
+        "VLESS",
+        "VMess",
+        "Shadowsocks",
+        "Trojan"
+      ]
+    },
+    {
+      "username": "prrofile_purple",
+      "feedUrl": "https://t.me/s/prrofile_purple",
+      "status": "public_preview_found",
+      "protocolsObserved": [
+        "VLESS",
+        "VMess",
+        "Shadowsocks"
+      ]
+    },
+    {
+      "username": "EMS_VPN",
+      "feedUrl": "https://t.me/s/EMS_VPN",
+      "status": "pending_verification",
+      "protocolsObserved": []
+    },
+    {
+      "username": "ConfigYab_FREE",
+      "feedUrl": "https://t.me/s/ConfigYab_FREE",
+      "status": "pending_verification",
+      "protocolsObserved": []
+    }
+  ],
+  "policy": {
+    "freeOnly": true,
+    "doNotCommitProxyCredentials": true,
+    "rejectInsecureTls": true,
+    "deduplicateConfigs": true,
+    "validateBeforeConnect": true,
+    "neverLogFullConfigUris": true
+  }
+}
