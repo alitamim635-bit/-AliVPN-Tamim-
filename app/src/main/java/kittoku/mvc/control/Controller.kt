@@ -179,7 +179,7 @@ internal class Controller(private val bridge: SharedBridge) {
                 if (!isClosing) {
                     if (throwable != null) {
                         logWriter?.reportThrowable(throwable)
-                        bridge.service.notifyError("MVC: ERR_UNEXPECTED")
+                        bridge.service.notifyError("MVC: ${throwable.javaClass.simpleName}: ${throwable.message ?: "خطای داخلی اتصال"}")
                     }
 
                     isClosing = true
