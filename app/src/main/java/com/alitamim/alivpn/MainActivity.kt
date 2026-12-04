@@ -20,8 +20,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,12 +57,14 @@ class MainActivity : ComponentActivity() {
     private val serverCount = mutableStateOf("—")
     private val serverStatus = mutableStateOf("دریافت سرورهای رایگان VPN Gate")
     private val candidates = mutableStateOf<List<VpnGateServer>>(emptyList())
+    private val selectedIp = mutableStateOf("")
     private val busy = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             var permissionMessage by remember { mutableStateOf("برای اتصال، مجوز VPN اندروید لازم است") }
+            var settingsOpen by remember { mutableStateOf(false) }
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
@@ -77,6 +83,15 @@ class MainActivity : ComponentActivity() {
                         serverStatus = serverStatus.value,
                         serverCount = serverCount.value,
                         selectedServer = serverLabel.value,
+                        servers = candidates.value,
+                        selectedServerIp = selectedIp.value,
+                        openSettings = { settingsOpen = true },
+                        chooseServer = { server ->
+                            selectedIp.value = server.ip
+                            serverLabel.value = "${server.country} • ${server.ip}"
+                            settingsOpen = false
+                            message.value = "سرور انتخاب شد؛ برای اتصال دکمه را بزن"
+                        },
                         permissionStatus = permissionMessage,
                         isBusy = busy.value,
                         toggleConnection = {
@@ -92,6 +107,38 @@ class MainActivity : ComponentActivity() {
                         },
                         refreshServers = { refreshServerList() }
                     )
+                    if (settingsOpen) {
+                        AlertDialog(
+                            onDismissRequest = { settingsOpen = false },
+                            title = { Text("تنظیمات و انتخاب سرور") },
+                            text = {
+                                Column {
+                                    Text("سرور موردنظر را انتخاب کن. سرورهای با پینگ کمتر بالاتر نمایش داده می‌شوند.")
+                                    Spacer(Modifier.height(10.dp))
+                                    LazyColumn(modifier = Modifier.height(320.dp)) {
+                                        items(candidates.value, key = { it.ip }) { server ->
+                                            Text(
+                                                text = "${server.country} • ${server.ip}  |  ${server.pingMs} ms",
+                                                modifier = Modifier.fillMaxSize().clickable {
+                                                    selectedIp.value = server.ip
+                                                    serverLabel.value = "${server.country} • ${server.ip}"
+                                                    settingsOpen = false
+                                                    message.value = "سرور انتخاب شد؛ برای اتصال دکمه را بزن"
+                                                }.padding(vertical = 12.dp),
+                                                color = if (selectedIp.value == server.ip) Green else Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { settingsOpen = false }) { Text("بستن") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { refreshServerList() }) { Text("تازه‌سازی") }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -109,7 +156,9 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess { list ->
                     candidates.value = list
                     serverCount.value = list.size.toString()
-                    serverLabel.value = list.firstOrNull()?.let { "${it.country} • ${it.ip}" } ?: "—"
+                    if (selectedIp.value.isBlank() || list.none { it.ip == selectedIp.value }) selectedIp.value = list.firstOrNull()?.ip.orEmpty()
+                    val chosen = list.firstOrNull { it.ip == selectedIp.value } ?: list.firstOrNull()
+                    serverLabel.value = chosen?.let { "${it.country} • ${it.ip}" } ?: "—"
                     serverStatus.value = "فهرست به‌روز شد؛ اتصال واقعی هنگام انتخاب سرور بررسی می‌شود"
                     message.value = "آماده اتصال از طریق SoftEther"
                 }.onFailure { e ->
@@ -133,7 +182,10 @@ class MainActivity : ComponentActivity() {
         worker.execute {
             var connected: VpnGateServer? = null
             var failure = "هیچ سروری اتصال کامل را برقرار نکرد"
-            for (server in candidates.value.take(12)) {
+            val available = candidates.value
+            val preferred = available.firstOrNull { it.ip == selectedIp.value }
+            val ordered = listOfNotNull(preferred) + available.filter { it.ip != preferred?.ip }
+            for (server in ordered.take(12)) {
                 runOnUiThread {
                     serverLabel.value = "${server.country} • ${server.ip}"
                     message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
@@ -266,7 +318,7 @@ private fun AliVpnHome(
                 Spacer(Modifier.height(8.dp))
                 Text("سرورهای دریافت‌شده: $serverCount", color = Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable(enabled = !isBusy) { refreshServers() })
+                Text("⚙ تنظیمات و انتخاب سرور", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !isBusy) { openSettings() })\n                Spacer(Modifier.height(6.dp))\n                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable(enabled = !isBusy) { refreshServers() })
                 Spacer(Modifier.height(8.dp))
                 Text("سرور انتخابی: $selectedServer", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
