@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
             val available = candidates.value
             val preferred = available.firstOrNull { it.ip == selectedIp.value }
             val ordered = listOfNotNull(preferred) + available.filter { it.ip != preferred?.ip }
-            for (server in ordered.take(12)) {
+            for (server in ordered.take(5)) {
                 runOnUiThread {
                     serverLabel.value = "${server.country} • ${server.ip}"
                     message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     AliSoftEtherConnector.connect(this, server)
                     val tunnel = kotlinx.coroutines.runBlocking {
-                        AliSoftEtherConnector.awaitTunnel(100_000L)
+                        AliSoftEtherConnector.awaitTunnel(38_000L)
                     }
                     if (!tunnel) {
                         failure = kittoku.mvc.service.SoftEtherVpnService.lastError
