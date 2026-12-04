@@ -258,6 +258,7 @@ private fun AliVpnHome(
     serverStatus: String,
     serverCount: String,
     selectedServer: String,
+    openSettings: () -> Unit,
     permissionStatus: String,
     isBusy: Boolean,
     toggleConnection: () -> Unit,
@@ -319,7 +320,9 @@ private fun AliVpnHome(
                 Spacer(Modifier.height(8.dp))
                 Text("سرورهای دریافت‌شده: $serverCount", color = Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("⚙ تنظیمات و انتخاب سرور", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !isBusy) { openSettings() })\n                Spacer(Modifier.height(6.dp))\n                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable(enabled = !isBusy) { refreshServers() })
+                Text("⚙ تنظیمات و انتخاب سرور", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !isBusy) { openSettings() })
+                Spacer(Modifier.height(6.dp))
+                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable(enabled = !isBusy) { refreshServers() })
                 Spacer(Modifier.height(8.dp))
                 Text("سرور انتخابی: $selectedServer", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
