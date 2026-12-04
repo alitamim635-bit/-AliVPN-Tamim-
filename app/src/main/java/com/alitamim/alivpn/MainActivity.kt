@@ -84,15 +84,7 @@ class MainActivity : ComponentActivity() {
                         serverStatus = serverStatus.value,
                         serverCount = serverCount.value,
                         selectedServer = serverLabel.value,
-                        servers = candidates.value,
-                        selectedServerIp = selectedIp.value,
                         openSettings = { settingsOpen = true },
-                        chooseServer = { server ->
-                            selectedIp.value = server.ip
-                            serverLabel.value = "${server.country} • ${server.ip}"
-                            settingsOpen = false
-                            message.value = "سرور انتخاب شد؛ برای اتصال دکمه را بزن"
-                        },
                         permissionStatus = permissionMessage,
                         isBusy = busy.value,
                         toggleConnection = {
