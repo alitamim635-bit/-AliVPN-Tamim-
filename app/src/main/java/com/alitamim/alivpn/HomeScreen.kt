@@ -1,5 +1,8 @@
 package com.alitamim.alivpn
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,9 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +70,17 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
     val listState = rememberLazyListState()
     LaunchedEffect(ui.logs.size) {
         if (ui.logs.isNotEmpty()) listState.animateScrollToItem(ui.logs.lastIndex)
+    }
+
+    // System dialog asking the user to allow the VPN connection.
+    val vpnPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) vm.toggle() else vm.permissionDenied()
+    }
+    LaunchedEffect(ui.permissionRequest) {
+        ui.permissionRequest?.let {
+            vm.permissionConsumed()
+            vpnPermission.launch(it)
+        }
     }
 
     Column(
