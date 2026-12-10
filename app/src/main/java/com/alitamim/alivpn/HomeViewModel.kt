@@ -1,6 +1,8 @@
 package com.alitamim.alivpn
 
 import android.app.Application
+import android.content.Intent
+import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alitamim.alivpn.core.ConfigRepository
@@ -8,7 +10,11 @@ import com.alitamim.alivpn.core.ServerTester
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
+import com.alitamim.alivpn.vpn.VpnController
+import com.alitamim.alivpn.vpn.VpnStatus
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,10 +30,18 @@ data class HomeUiState(
     val phase: Phase = Phase.Idle,
     val title: String = "قطع است",
     val logs: List<LogLine> = emptyList(),
-    val canSwitch: Boolean = false
+    val canSwitch: Boolean = false,
+    val permissionRequest: Intent? = null
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
+    private companion object {
+        const val MAX_ATTEMPTS = 6
+        const val CONNECTIVITY_URL = "https://www.gstatic.com/generate_204"
+        const val INSTAGRAM_URL = "https://www.instagram.com/"
+        const val TWITTER_URL = "https://x.com/"
+    }
+
     private val engine: VpnEngine = XrayVpnEngine(app)
     private val _ui = MutableStateFlow(HomeUiState())
     val ui: StateFlow<HomeUiState> = _ui.asStateFlow()
@@ -36,6 +50,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var index = 0
     private var job: Job? = null
 
+    init {
+        // If the VPN dies by itself (revoked, killed), reflect it in the UI.
+        viewModelScope.launch {
+            VpnController.status.collect { st ->
+                if (st is VpnStatus.Stopped && _ui.value.phase == Phase.Connected) {
+                    _ui.update { it.copy(phase = Phase.Idle, title = "قطع است") }
+                    log("اتصال VPN قطع شد", LogKind.Warn)
+                }
+            }
+        }
+    }
+
     fun toggle() {
         if (_ui.value.phase == Phase.Idle || _ui.value.phase == Phase.Failed) connect() else disconnect()
     }
@@ -43,11 +69,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun nextServer() {
         if (ranked.isEmpty()) return
         index = (index + 1) % ranked.size
-        engine.stop()
         launchConnect()
     }
 
+    fun permissionConsumed() {
+        _ui.update { it.copy(permissionRequest = null) }
+    }
+
+    fun permissionDenied() {
+        _ui.update { it.copy(phase = Phase.Failed, title = "ناموفق") }
+        log("مجوز VPN داده نشد", LogKind.Error)
+    }
+
     private fun connect() {
+        val permission = VpnService.prepare(getApplication())
+        if (permission != null) {
+            _ui.update { it.copy(permissionRequest = permission) }
+            return
+        }
         index = 0
         launchConnect()
     }
@@ -62,6 +101,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun launchConnect() {
         job?.cancel()
         job = viewModelScope.launch {
+            engine.stop()
             if (ranked.isEmpty()) {
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
                 log("دریافت کانفیگ‌ها از مخزن...", LogKind.Info)
@@ -82,18 +122,37 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(canSwitch = ranked.size > 1) }
             }
 
-            val (server, ping) = ranked[index]
-            _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال...") }
-            log("اتصال به ${server.label} (پینگ ${ping}ms)", LogKind.Info)
-            engine.start(server).fold(
-                onSuccess = {
-                    _ui.update { it.copy(phase = Phase.Connected, title = "متصل • ${server.label} (${ping}ms)") }
-                    log("متصل و تایید شد: ${server.label}", LogKind.Ok)
-                },
-                onFailure = { fail(it.message ?: "اتصال ناموفق بود") }
-            )
+            var attempts = 0
+            while (attempts < MAX_ATTEMPTS) {
+                val (server, ping) = ranked[index % ranked.size]
+                _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال...") }
+                log("راه‌اندازی تونل روی ${server.label} (پینگ ${ping}ms)", LogKind.Warn)
+
+                val started = engine.start(server)
+                if (started.isSuccess) {
+                    val real = ServerTester.probeViaProxy(CONNECTIVITY_URL)
+                    if (real != null) {
+                        _ui.update { it.copy(phase = Phase.Connected, title = "متصل • ${server.label} (${real}ms)") }
+                        log("متصل و تایید شد: ${server.label} • پینگ واقعی ${real}ms", LogKind.Ok)
+                        val ig = async { ServerTester.probeViaProxy(INSTAGRAM_URL) }
+                        val tw = async { ServerTester.probeViaProxy(TWITTER_URL) }
+                        log("تست مسیر زنده: اینستاگرام ${fmt(ig.await())} • توییتر ${fmt(tw.await())}", LogKind.Ok)
+                        return@launch
+                    }
+                    log("اینترنت از این سرور عبور نکرد؛ سرور بعدی...", LogKind.Warn)
+                } else {
+                    log(started.exceptionOrNull()?.message ?: "اتصال ناموفق بود", LogKind.Error)
+                }
+                engine.stop()
+                delay(400)
+                index++
+                attempts++
+            }
+            fail("هیچ‌کدام از سرورهای امتحان‌شده وصل نشدند")
         }
     }
+
+    private fun fmt(ms: Int?): String = if (ms == null) "✗" else "✓ ${ms}ms"
 
     private fun fail(msg: String) {
         _ui.update { it.copy(phase = Phase.Failed, title = "ناموفق") }

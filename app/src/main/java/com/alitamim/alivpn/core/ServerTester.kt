@@ -5,8 +5,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
+import java.net.URL
 
 object ServerTester {
     suspend fun tcpPing(host: String, port: Int, timeoutMs: Int = 3000): Int? =
@@ -17,6 +20,29 @@ object ServerTester {
                 ((System.nanoTime() - start) / 1_000_000).toInt()
             } catch (e: Exception) {
                 null
+            }
+        }
+
+    /**
+     * Real end-to-end probe: fetches [url] through the local Xray SOCKS inbound.
+     * Any HTTP response counts as reachable. Returns elapsed ms, or null on failure.
+     */
+    suspend fun probeViaProxy(url: String, timeoutMs: Int = 7000): Int? =
+        withContext(Dispatchers.IO) {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT))
+            val start = System.nanoTime()
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(url).openConnection(proxy) as HttpURLConnection
+                conn.connectTimeout = timeoutMs
+                conn.readTimeout = timeoutMs
+                conn.instanceFollowRedirects = false
+                val code = conn.responseCode
+                if (code in 100..599) ((System.nanoTime() - start) / 1_000_000).toInt() else null
+            } catch (e: Exception) {
+                null
+            } finally {
+                conn?.disconnect()
             }
         }
 
