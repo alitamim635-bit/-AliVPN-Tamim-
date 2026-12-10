@@ -3,6 +3,7 @@ package com.alitamim.alivpn
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,11 +37,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 
 private val Gold = Color(0xFFD4AF37)
 private val Background = Color(0xFF090909)
 private val Panel = Color(0xFF171717)
 private val Muted = Color(0xFFAAAAAA)
+
+private const val TELEGRAM_CHANNEL_URL = "https://t.me/ConfigYab_FREE"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +62,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AliVpnHome() {
     var isRequested by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -121,6 +127,21 @@ private fun AliVpnHome() {
                     if (isRequested) "لغو درخواست آزمایشی" else "اتصال آزمایشی",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { uriHandler.openUri(TELEGRAM_CHANNEL_URL) },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Gold),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+            ) {
+                Text(
+                    "کانال تلگرام کانفیگ رایگان",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
                 )
             }
 
