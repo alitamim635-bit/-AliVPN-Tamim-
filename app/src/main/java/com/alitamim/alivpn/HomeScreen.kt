@@ -1,12 +1,15 @@
 package com.alitamim.alivpn
 
 import android.app.Activity
+import android.graphics.BitmapFactory
 import android.net.TrafficStats
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,8 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,7 +72,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private val Bg = Color(0xFF050B14)
-private val CardBg = Color(0xFF0B1620)
+private val CardBg = Color(0xE60B1620)
 private val Green = Color(0xFF22C58B)
 private val Idle = Color(0xFF3A4A5A)
 private val Amber = Color(0xFFD4A017)
@@ -110,6 +117,35 @@ private suspend fun fetchExitInfo(): Pair<String, String>? = withContext(Dispatc
     } catch (e: Exception) {
         null
     }
+}
+
+/** Full-screen photo (assets/bg.b64, a base64 JPEG) under a dark veil. Silently skipped if it cannot be read. */
+@Composable
+private fun PhotoBackdrop() {
+    val ctx = LocalContext.current
+    val bmp = remember {
+        try {
+            val txt = ctx.assets.open("bg.b64").bufferedReader().use { it.readText() }.trim()
+            val bytes = Base64.decode(txt, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } catch (e: Throwable) {
+            null
+        }
+    }
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alpha = 0.6f,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Bg.copy(alpha = 0.45f), Bg.copy(alpha = 0.88f)))
+        )
+    )
 }
 
 @Composable
@@ -189,147 +225,150 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // App name with status dot
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(10.dp).background(if (connected) Green else Idle, CircleShape))
-            Spacer(Modifier.size(8.dp))
-            Text(APP_NAME, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
-
-        Spacer(Modifier.height(12.dp))
-        TickRing(color = ring, active = if (connected) (seconds % 60).toInt() + 1 else 0, onClick = { vm.toggle() }) {
-            if (connected) {
-                Text(fmtTime(seconds), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
-                Text("زمان اتصال", color = Muted, fontSize = 12.sp)
-            } else {
-                Icon(Icons.Default.PowerSettingsNew, null, tint = ring, modifier = Modifier.size(72.dp))
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            ui.title,
-            color = if (connected) Green else Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatCard("دانلود ↓", fmtBytes(downTotal), Green, Modifier.weight(1f))
-            StatCard("آپلود ↑", fmtBytes(upTotal), Violet, Modifier.weight(1f))
-            StatCard("سرعت", fmtBytes(speed) + "/s", Gold, Modifier.weight(1f))
-        }
-
-        // Exit node card: flag + IP
-        Spacer(Modifier.height(10.dp))
-        Row(
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        PhotoBackdrop()
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(CardBg)
-                .border(1.dp, Cyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(if (exitIp != null) flagOf(exitCc) else "\uD83C\uDF10", fontSize = 30.sp)
-            Spacer(Modifier.size(12.dp))
-            Column {
-                Text("نود خروجی", color = Muted, fontSize = 12.sp)
-                Text(
-                    when {
-                        !connected -> "—"
-                        exitIp == null -> "در حال دریافت…"
-                        else -> exitIp ?: "—"
-                    },
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (connected && exitIp != null && exitCc.isNotEmpty()) {
-                    Text(exitCc.uppercase(Locale.US), color = Muted, fontSize = 12.sp)
+            // App name with status dot
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(10.dp).background(if (connected) Green else Idle, CircleShape))
+                Spacer(Modifier.size(8.dp))
+                Text(APP_NAME, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(Modifier.height(12.dp))
+            TickRing(color = ring, active = if (connected) (seconds % 60).toInt() + 1 else 0, onClick = { vm.toggle() }) {
+                if (connected) {
+                    Text(fmtTime(seconds), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                    Text("زمان اتصال", color = Muted, fontSize = 12.sp)
+                } else {
+                    Icon(Icons.Default.PowerSettingsNew, null, tint = ring, modifier = Modifier.size(72.dp))
                 }
             }
-        }
 
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, Muted.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ModeChip("Xray", selected = true, enabled = true, modifier = Modifier.weight(1f))
-            ModeChip("سایفون", selected = false, enabled = false, modifier = Modifier.weight(1f))
-            ModeChip("تور", selected = false, enabled = false, modifier = Modifier.weight(1f))
-            ModeChip("وارپ", selected = false, enabled = false, modifier = Modifier.weight(1f))
-        }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                ui.title,
+                color = if (connected) Green else Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { vm.nextServer() },
-            enabled = ui.canSwitch && !busy,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Muted.copy(alpha = 0.4f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-        ) {
-            Icon(Icons.Default.History, null, tint = Green, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text("سرور بعدی", fontWeight = FontWeight.SemiBold)
-        }
-
-        Spacer(Modifier.height(6.dp))
-        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-            items(ui.logs) { line ->
-                Text(
-                    line.text,
-                    color = when (line.kind) {
-                        LogKind.Ok -> Green
-                        LogKind.Warn -> Amber
-                        LogKind.Error -> Red
-                        LogKind.Info -> Muted
-                    },
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard("دانلود ↓", fmtBytes(downTotal), Green, Modifier.weight(1f))
+                StatCard("آپلود ↑", fmtBytes(upTotal), Violet, Modifier.weight(1f))
+                StatCard("سرعت", fmtBytes(speed) + "/s", Gold, Modifier.weight(1f))
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+            // Exit node card: flag + IP
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardBg)
+                    .border(1.dp, Cyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (exitIp != null) flagOf(exitCc) else "\uD83C\uDF10", fontSize = 30.sp)
+                Spacer(Modifier.size(12.dp))
+                Column {
+                    Text("نود خروجی", color = Muted, fontSize = 12.sp)
+                    Text(
+                        when {
+                            !connected -> "—"
+                            exitIp == null -> "در حال دریافت…"
+                            else -> exitIp ?: "—"
+                        },
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (connected && exitIp != null && exitCc.isNotEmpty()) {
+                        Text(exitCc.uppercase(Locale.US), color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardBg)
+                    .border(1.dp, Muted.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ModeChip("Xray", selected = true, enabled = true, modifier = Modifier.weight(1f))
+                ModeChip("سایفون", selected = false, enabled = false, modifier = Modifier.weight(1f))
+                ModeChip("تور", selected = false, enabled = false, modifier = Modifier.weight(1f))
+                ModeChip("وارپ", selected = false, enabled = false, modifier = Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = { uriHandler.openUri(CHANNEL_1_URL) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Green),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-            ) { Text("کانال کانفیگ ۱", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-            OutlinedButton(
-                onClick = { uriHandler.openUri(CHANNEL_2_URL) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Green),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-            ) { Text("کانال کانفیگ ۲", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                onClick = { vm.nextServer() },
+                enabled = ui.canSwitch && !busy,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, Muted.copy(alpha = 0.4f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+            ) {
+                Icon(Icons.Default.History, null, tint = Green, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("سرور بعدی", fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(Modifier.height(6.dp))
+            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                items(ui.logs) { line ->
+                    Text(
+                        line.text,
+                        color = when (line.kind) {
+                            LogKind.Ok -> Green
+                            LogKind.Warn -> Amber
+                            LogKind.Error -> Red
+                            LogKind.Info -> Muted
+                        },
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { uriHandler.openUri(CHANNEL_1_URL) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Green),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                ) { Text("کانال کانفیگ ۱", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                OutlinedButton(
+                    onClick = { uriHandler.openUri(CHANNEL_2_URL) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Green),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                ) { Text("کانال کانفیگ ۲", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            }
         }
     }
 }
