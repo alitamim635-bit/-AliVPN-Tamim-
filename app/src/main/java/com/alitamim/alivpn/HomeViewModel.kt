@@ -104,13 +104,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             engine.stop()
             if (ranked.isEmpty()) {
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
-                log("دریافت کانفیگ‌ها از مخزن...", LogKind.Info)
+                log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
                 val servers = ConfigRepository.fetch()
                 if (servers.isEmpty()) {
                     fail("کانفیگی دریافت نشد؛ اینترنت را بررسی کنید")
                     return@launch
                 }
-                log("${servers.size} کانفیگ VLESS دریافت شد", LogKind.Ok)
+                val vless = servers.count { it.proto == "vless" }
+                val trojan = servers.count { it.proto == "trojan" }
+                val ss = servers.count { it.proto == "ss" }
+                log("${servers.size} کانفیگ دریافت شد (VLESS $vless • Trojan $trojan • SS $ss)", LogKind.Ok)
                 log("تست سرعت روی ۲۰ سرور (موج‌به‌موج)...", LogKind.Info)
                 ranked = ServerTester.rank(servers) { done, total, alive ->
                     log("تست $done از $total • سالم: $alive", LogKind.Info)

@@ -22,8 +22,14 @@ object ConfigRepository {
 
     private const val PAGES_PER_CHANNEL = 4
     private const val MIN_GOOD = 10
-    private val LINK = Regex("vless://[^\\s<>'\\u00A0\\uFFFC]+")
+    private val LINK = Regex("(?<![A-Za-z0-9])(?:vless|trojan|ss)://[^\\s<>'\\u00A0\\uFFFC]+")
     private val POST_ID = Regex("data-post=.[^/]+/(\\d+)")
+
+    private val SS_METHODS = setOf(
+        "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305",
+        "xchacha20-ietf-poly1305", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm",
+        "2022-blake3-chacha20-poly1305"
+    )
 
     suspend fun fetch(): List<VlessServer> = withContext(Dispatchers.IO) {
         val result = LinkedHashMap<String, VlessServer>()
@@ -48,7 +54,7 @@ object ConfigRepository {
         }
 
         // 3) Built-in list as the last resort
-        if (result.size < MIN_GOOD) addAll(result, SeedConfigs.LINKS)
+        if (result.size < MIN_GOOD) addAll(result, SeedConfigs.LINKS + SeedConfigsExtra.LINKS)
 
         result.values.toList()
     }
@@ -61,16 +67,27 @@ object ConfigRepository {
         }
     }
 
-    /** Only configs our Xray config builder can express (tcp/ws/grpc, none/tls/reality). */
+    /** Only configs our Xray config builder can express. */
     private fun supported(s: VlessServer): Boolean {
         val p = s.params
-        if (s.uuid.length != 36) return false
-        val enc = p["encryption"]
-        if (enc != null && enc != "none") return false
-        val net = p["type"] ?: "tcp"
+        return when (s.proto) {
+            "ss" -> s.uuid.isNotEmpty() && p["method"] in SS_METHODS
+            "trojan" -> s.uuid.isNotEmpty() && transportOk(p, "tls")
+            else -> {
+                if (s.uuid.length != 36) return false
+                val enc = p["encryption"]
+                if (enc != null && enc != "none") return false
+                transportOk(p, "none")
+            }
+        }
+    }
+
+    /** tcp / ws / grpc with none / tls / reality. */
+    private fun transportOk(p: Map<String, String>, defaultSecurity: String): Boolean {
+        val net = p["type"]?.takeIf { it.isNotEmpty() } ?: "tcp"
         if (net != "tcp" && net != "ws" && net != "grpc") return false
         if (net == "tcp" && p["headerType"] == "http") return false
-        val sec = p["security"] ?: "none"
+        val sec = p["security"]?.takeIf { it.isNotEmpty() } ?: defaultSecurity
         if (sec != "none" && sec != "tls" && sec != "reality") return false
         if (sec == "reality" && p["pbk"].isNullOrEmpty()) return false
         return true
@@ -103,7 +120,7 @@ object ConfigRepository {
     }
 
     private fun decode(text: String): String {
-        if (text.contains("vless://")) return text
+        if (text.contains("vless://") || text.contains("trojan://") || text.contains("ss://")) return text
         return try {
             String(Base64.decode(text.trim(), Base64.DEFAULT))
         } catch (e: Exception) {
