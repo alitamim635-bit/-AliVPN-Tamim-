@@ -52,10 +52,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private val Bg = Color(0xFF050B14)
 private val CardBg = Color(0xFF0B1620)
@@ -66,6 +71,7 @@ private val Red = Color(0xFFE5534B)
 private val Muted = Color(0xFF8FA3B5)
 private val Violet = Color(0xFF8E7CF3)
 private val Gold = Color(0xFFE0A84B)
+private val Cyan = Color(0xFF2EC4D6)
 private const val APP_NAME = "Aligharib 65"
 private const val TELEGRAM_CHANNEL_URL = "https://t.me/ConfigYab_FREE"
 
@@ -78,6 +84,30 @@ private fun fmtBytes(b: Long): String = when {
 
 private fun fmtTime(total: Long): String =
     String.format(Locale.US, "%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+
+/** Country code ("US") to flag emoji. */
+private fun flagOf(cc: String): String {
+    if (cc.length != 2) return "\uD83C\uDF10"
+    val up = cc.uppercase(Locale.US)
+    val sb = StringBuilder()
+    for (ch in up) sb.appendCodePoint(0x1F1E6 + (ch - 'A'))
+    return sb.toString()
+}
+
+/** Asks a public service which IP and country the internet sees (through the VPN). */
+private suspend fun fetchExitInfo(): Pair<String, String>? = withContext(Dispatchers.IO) {
+    try {
+        val c = URL("https://ipwho.is/").openConnection() as HttpURLConnection
+        c.connectTimeout = 6000
+        c.readTimeout = 6000
+        val body = c.inputStream.bufferedReader().use { it.readText() }
+        c.disconnect()
+        val j = JSONObject(body)
+        if (j.optBoolean("success", true)) Pair(j.optString("ip"), j.optString("country_code")) else null
+    } catch (e: Exception) {
+        null
+    }
+}
 
 @Composable
 fun HomeScreen(vm: HomeViewModel = viewModel()) {
@@ -121,6 +151,26 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
                 speed = ((rx - lastRx) + (tx - lastTx)).coerceAtLeast(0L)
                 lastRx = rx
                 lastTx = tx
+            }
+        }
+    }
+
+    // Exit IP and country, fetched a few times after the tunnel is up.
+    var exitIp by remember { mutableStateOf<String?>(null) }
+    var exitCc by remember { mutableStateOf("") }
+    LaunchedEffect(connected) {
+        exitIp = null
+        exitCc = ""
+        if (connected) {
+            var attempt = 0
+            while (exitIp == null && attempt < 5) {
+                delay(if (attempt == 0) 1500L else 3000L)
+                val r = fetchExitInfo()
+                if (r != null) {
+                    exitIp = r.first
+                    exitCc = r.second
+                }
+                attempt++
             }
         }
     }
@@ -177,7 +227,38 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
             StatCard("سرعت", fmtBytes(speed) + "/s", Gold, Modifier.weight(1f))
         }
 
-        Spacer(Modifier.height(12.dp))
+        // Exit node card: flag + IP
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(CardBg)
+                .border(1.dp, Cyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(if (exitIp != null) flagOf(exitCc) else "\uD83C\uDF10", fontSize = 30.sp)
+            Spacer(Modifier.size(12.dp))
+            Column {
+                Text("نود خروجی", color = Muted, fontSize = 12.sp)
+                Text(
+                    when {
+                        !connected -> "—"
+                        exitIp == null -> "در حال دریافت…"
+                        else -> exitIp ?: "—"
+                    },
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (connected && exitIp != null && exitCc.isNotEmpty()) {
+                    Text(exitCc.uppercase(Locale.US), color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -192,7 +273,7 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
             ModeChip("وارپ", selected = false, enabled = false, modifier = Modifier.weight(1f))
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedButton(
             onClick = { vm.nextServer() },
             enabled = ui.canSwitch && !busy,
@@ -205,7 +286,7 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
             Text("سرور بعدی", fontWeight = FontWeight.SemiBold)
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
             items(ui.logs) { line ->
                 Text(
@@ -244,7 +325,7 @@ private fun TickRing(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val size: Dp = 240.dp
+    val size: Dp = 220.dp
     Box(
         modifier = Modifier.size(size).clip(CircleShape).clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -267,7 +348,7 @@ private fun TickRing(
         }
         Box(
             modifier = Modifier
-                .size(170.dp)
+                .size(156.dp)
                 .clip(CircleShape)
                 .background(color.copy(alpha = 0.08f))
                 .border(2.dp, color.copy(alpha = 0.6f), CircleShape),
