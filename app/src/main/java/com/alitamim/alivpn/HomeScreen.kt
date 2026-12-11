@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -73,7 +75,8 @@ private val Violet = Color(0xFF8E7CF3)
 private val Gold = Color(0xFFE0A84B)
 private val Cyan = Color(0xFF2EC4D6)
 private const val APP_NAME = "Aligharib 65"
-private const val TELEGRAM_CHANNEL_URL = "https://t.me/ConfigYab_FREE"
+private const val CHANNEL_1_URL = "https://t.me/ConfigYab_FREE"
+private const val CHANNEL_2_URL = "https://t.me/prrofile_purple"
 
 private fun fmtBytes(b: Long): String = when {
     b < 1024L -> "$b B"
@@ -187,7 +190,12 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(Bg).padding(horizontal = 16.dp, vertical = 20.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // App name with status dot
@@ -306,14 +314,22 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = { uriHandler.openUri(TELEGRAM_CHANNEL_URL) },
+                onClick = { uriHandler.openUri(CHANNEL_1_URL) },
+                modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, Green),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-            ) { Text("کانال تلگرام کانفیگ رایگان", fontWeight = FontWeight.Bold) }
+            ) { Text("کانال کانفیگ ۱", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = { uriHandler.openUri(CHANNEL_2_URL) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Green),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+            ) { Text("کانال کانفیگ ۲", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
         }
     }
 }

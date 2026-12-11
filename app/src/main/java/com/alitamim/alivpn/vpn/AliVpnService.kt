@@ -4,12 +4,14 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.util.Base64
 import com.alitamim.alivpn.core.XrayConfigBuilder
 import go.Seq
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.Libv2ray
 import java.io.File
+import java.security.MessageDigest
 
 class AliVpnService : VpnService() {
     companion object {
@@ -39,14 +41,20 @@ class AliVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
+    /** Xray wants the XUDP base key as base64url (no padding) of exactly 32 bytes. */
+    private fun xudpBaseKey(): String {
+        val seed = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "alivpn"
+        val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    }
+
     @Synchronized
     private fun startEngine(config: String) {
         try {
             stopEngine()
 
             Seq.setContext(applicationContext)
-            val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "alivpn"
-            Libv2ray.initCoreEnv(filesDir.absolutePath, deviceId)
+            Libv2ray.initCoreEnv(filesDir.absolutePath, xudpBaseKey())
 
             val builder = Builder()
                 .setSession("AliVPN")
