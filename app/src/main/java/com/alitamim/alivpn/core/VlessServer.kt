@@ -1,12 +1,14 @@
 package com.alitamim.alivpn.core
 
 import android.util.Base64
+import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it now holds vless, trojan and shadowsocks (ss) servers.
- * [uuid] is the VLESS id, the Trojan password or the Shadowsocks password.
+ * One proxy server. Despite the name it holds vless, vmess, trojan and shadowsocks (ss) servers.
+ * [uuid] is the VLESS/VMess id, the Trojan password or the Shadowsocks password.
  * For ss the cipher is in params["method"].
+ * For vmess the JSON fields are mapped to the same keys a vless URI uses (type, security, sni, host, path, ...).
  */
 data class VlessServer(
     val uuid: String,
@@ -28,6 +30,7 @@ object VlessParser {
             when {
                 raw.startsWith("vless://") -> parseUri(raw, "vless")
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
+                raw.startsWith("vmess://") -> parseVmess(raw)
                 raw.startsWith("ss://") -> parseSs(raw)
                 else -> null
             }
@@ -61,6 +64,32 @@ object VlessParser {
         val id = if (scheme == "trojan") plusSafeDecode(user) else user
         if (id.isEmpty() || host.isEmpty()) return null
         return VlessServer(id, host, port, name, params, raw, scheme)
+    }
+
+    /** vmess://BASE64(JSON) as exported by v2rayN / v2rayNG. */
+    private fun parseVmess(raw: String): VlessServer? {
+        val body = raw.removePrefix("vmess://").substringBefore('#').trim()
+        val json = JSONObject(b64(body) ?: return null)
+        val host = json.optString("add").trim()
+        val port = json.optString("port").trim().toIntOrNull() ?: return null
+        val id = json.optString("id").trim()
+        if (host.isEmpty() || id.isEmpty()) return null
+
+        val params = HashMap<String, String>()
+        fun put(key: String, value: String) {
+            if (value.isNotEmpty()) params[key] = value
+        }
+        put("type", json.optString("net").ifEmpty { "tcp" })
+        put("security", if (json.optString("tls") == "tls") "tls" else "none")
+        put("sni", json.optString("sni"))
+        put("host", json.optString("host"))
+        put("path", json.optString("path"))
+        put("fp", json.optString("fp"))
+        put("alpn", json.optString("alpn"))
+        put("scy", json.optString("scy"))
+        put("aid", json.optString("aid"))
+        put("headerType", json.optString("type"))
+        return VlessServer(id, host, port, json.optString("ps"), params, raw, "vmess")
     }
 
     /** ss://BASE64(method:password)@host:port, ss://method:password@host:port or the old all-base64 form. */
