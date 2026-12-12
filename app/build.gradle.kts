@@ -12,8 +12,8 @@ android {
         applicationId = "com.alitamim.alivpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.4.0"
+        versionCode = 4
+        versionName = "0.5.0"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
@@ -54,6 +54,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Used to download channel pages through the running VPN (host names resolved on the proxy side).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Xray-core (gomobile AAR) is downloaded into app/libs by the CI workflow.
     implementation(fileTree("libs") { include("*.aar") })
     debugImplementation("androidx.compose.ui:ui-tooling")

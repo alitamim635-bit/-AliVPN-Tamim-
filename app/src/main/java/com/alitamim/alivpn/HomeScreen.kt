@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,12 +32,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,8 +57,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -82,8 +89,14 @@ private val Violet = Color(0xFF8E7CF3)
 private val Gold = Color(0xFFE0A84B)
 private val Cyan = Color(0xFF2EC4D6)
 private const val APP_NAME = "Aligharib 65"
-private const val CHANNEL_1_URL = "https://t.me/ConfigYab_FREE"
-private const val CHANNEL_2_URL = "https://t.me/prrofile_purple"
+
+/** Channel buttons at the bottom (label, link). */
+private val CHANNELS = listOf(
+    "ConfigYab" to "https://t.me/ConfigYab_FREE",
+    "Purple" to "https://t.me/prrofile_purple",
+    "Alpha" to "https://t.me/V2ray_Alpha",
+    "Mehxray" to "https://t.me/Mehxray"
+)
 
 private fun fmtBytes(b: Long): String = when {
     b < 1024L -> "$b B"
@@ -152,6 +165,7 @@ private fun PhotoBackdrop() {
 fun HomeScreen(vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
     val busy = ui.phase == Phase.Searching || ui.phase == Phase.Connecting
     val connected = ui.phase == Phase.Connected
     val ring by animateColorAsState(
@@ -167,6 +181,9 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
     LaunchedEffect(ui.logs.size) {
         if (ui.logs.isNotEmpty()) listState.animateScrollToItem(ui.logs.lastIndex)
     }
+
+    var showAdd by remember { mutableStateOf(false) }
+    var addText by remember { mutableStateOf("") }
 
     // Session timer and live traffic numbers (device-wide counters, sampled every second).
     var seconds by remember { mutableStateOf(0L) }
@@ -223,6 +240,46 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
             vm.permissionConsumed()
             vpnPermission.launch(it)
         }
+    }
+
+    if (showAdd) {
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            containerColor = Color(0xFF0B1620),
+            title = { Text("افزودن کانفیگ دستی", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        "لینک vless / trojan / ss، آدرس اشتراک (https://...)، لینک کانال تلگرام (t.me/...) یا کل کانفیگ JSON را بچسبانید. هر مورد در یک خط.",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = addText,
+                        onValueChange = { addText = it },
+                        modifier = Modifier.fillMaxWidth().height(170.dp),
+                        textStyle = TextStyle(color = Color.White, fontSize = 12.sp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.addManual(addText)
+                    addText = ""
+                    showAdd = false
+                }) { Text("افزودن", color = Green, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val clip = clipboard.getText()?.text
+                        if (!clip.isNullOrEmpty()) addText = clip
+                    }) { Text("چسباندن", color = Cyan) }
+                    TextButton(onClick = { showAdd = false }) { Text("بستن", color = Muted) }
+                }
+            }
+        )
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -320,16 +377,30 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
             }
 
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { vm.nextServer() },
-                enabled = ui.canSwitch && !busy,
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, Muted.copy(alpha = 0.4f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-            ) {
-                Icon(Icons.Default.History, null, tint = Green, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text("سرور بعدی", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { vm.nextServer() },
+                    enabled = ui.canSwitch && !busy,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, Muted.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) {
+                    Icon(Icons.Default.History, null, tint = Green, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("سرور بعدی", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = { showAdd = true },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, Green),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) {
+                    Icon(Icons.Default.Add, null, tint = Green, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("افزودن کانفیگ", fontWeight = FontWeight.SemiBold)
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -352,22 +423,18 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedButton(
-                    onClick = { uriHandler.openUri(CHANNEL_1_URL) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Green),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-                ) { Text("کانال کانفیگ ۱", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                OutlinedButton(
-                    onClick = { uriHandler.openUri(CHANNEL_2_URL) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Green),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-                ) { Text("کانال کانفیگ ۲", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                CHANNELS.forEach { (label, url) ->
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri(url) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        border = BorderStroke(1.dp, Green),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                    ) { Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
+                }
             }
         }
     }
