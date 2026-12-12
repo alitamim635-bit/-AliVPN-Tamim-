@@ -3,7 +3,7 @@ package com.alitamim.alivpn.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / trojan / shadowsocks outbound). */
+/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / trojan / shadowsocks / json outbound). */
 object XrayConfigBuilder {
     const val SOCKS_PORT = 10808
 
@@ -11,6 +11,7 @@ object XrayConfigBuilder {
         val outbound = when (s.proto) {
             "ss" -> shadowsocks(s)
             "trojan" -> trojan(s)
+            "json" -> JSONObject(s.raw).put("tag", "proxy")
             else -> vless(s)
         }
 
@@ -26,6 +27,19 @@ object XrayConfigBuilder {
                     .put("destOverride", JSONArray().put("http").put("tls"))
             )
 
+        // QUIC (udp/443) is dropped so apps fall back to TCP, which is far more reliable through proxies.
+        val routing = JSONObject()
+            .put("domainStrategy", "AsIs")
+            .put(
+                "rules", JSONArray().put(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("network", "udp")
+                        .put("port", "443")
+                        .put("outboundTag", "block")
+                )
+            )
+
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("inbounds", JSONArray().put(inbound))
@@ -33,7 +47,9 @@ object XrayConfigBuilder {
                 "outbounds", JSONArray()
                     .put(outbound)
                     .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+                    .put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
             )
+            .put("routing", routing)
             .toString()
     }
 

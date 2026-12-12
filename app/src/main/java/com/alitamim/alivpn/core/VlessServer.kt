@@ -1,12 +1,13 @@
 package com.alitamim.alivpn.core
 
 import android.util.Base64
+import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it now holds vless, trojan and shadowsocks (ss) servers.
+ * One proxy server. Despite the name it holds vless, trojan, shadowsocks (ss) and "json" servers.
  * [uuid] is the VLESS id, the Trojan password or the Shadowsocks password.
- * For ss the cipher is in params["method"].
+ * For ss the cipher is in params["method"]. For "json" the whole Xray outbound is in [raw].
  */
 data class VlessServer(
     val uuid: String,
@@ -18,10 +19,16 @@ data class VlessServer(
     val proto: String = "vless"
 ) {
     val key: String get() = "$proto:$uuid@$host:$port"
-    val label: String get() = "${proto.uppercase()} • $host:$port"
+    val label: String
+        get() {
+            val p = if (proto == "json") (params["protocol"] ?: "json") else proto
+            return "${p.uppercase()} • $host:$port"
+        }
 }
 
 object VlessParser {
+    private val JSON_PROTOCOLS = setOf("shadowsocks", "vless", "vmess", "trojan", "wireguard", "socks", "http")
+
     fun parse(line: String): VlessServer? {
         val raw = line.trim()
         return try {
@@ -29,11 +36,58 @@ object VlessParser {
                 raw.startsWith("vless://") -> parseUri(raw, "vless")
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
                 raw.startsWith("ss://") -> parseSs(raw)
+                raw.startsWith("{") -> parseJson(raw)
                 else -> null
             }
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** A full Xray config (or a single outbound): takes the proxy outbound and keeps it untouched. */
+    private fun parseJson(raw: String): VlessServer? {
+        val root = JSONObject(raw)
+        val outs = root.optJSONArray("outbounds")
+        val ob: JSONObject = if (outs != null) {
+            val all = ArrayList<JSONObject>()
+            for (i in 0 until outs.length()) {
+                val o = outs.optJSONObject(i)
+                if (o != null) all.add(o)
+            }
+            all.firstOrNull { it.optString("tag") == "proxy" && it.optString("protocol") in JSON_PROTOCOLS }
+                ?: all.firstOrNull { it.optString("protocol") in JSON_PROTOCOLS }
+                ?: return null
+        } else if (root.has("protocol")) {
+            root
+        } else {
+            return null
+        }
+
+        val st = ob.optJSONObject("settings") ?: JSONObject()
+        var host = st.optString("address")
+        var port = st.optInt("port", 0)
+        if (host.isEmpty()) {
+            val first = st.optJSONArray("vnext")?.optJSONObject(0)
+                ?: st.optJSONArray("servers")?.optJSONObject(0)
+            if (first != null) {
+                host = first.optString("address")
+                port = first.optInt("port", 0)
+            }
+        }
+        if (host.isEmpty()) {
+            val ep = st.optJSONArray("peers")?.optJSONObject(0)?.optString("endpoint") ?: ""
+            val c = ep.lastIndexOf(':')
+            if (c > 0) {
+                host = ep.substring(0, c).trim('[', ']')
+                port = ep.substring(c + 1).toIntOrNull() ?: 0
+            }
+        }
+        if (host.isEmpty() || port == 0) return null
+        val text = ob.toString()
+        return VlessServer(
+            text.hashCode().toString(), host, port, root.optString("remarks"),
+            mapOf("protocol" to ob.optString("protocol")), text, "json"
+        )
     }
 
     private fun parseUri(raw: String, scheme: String): VlessServer? {
