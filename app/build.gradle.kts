@@ -54,6 +54,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // X25519 key generation for the WARP (WireGuard) account.
+    implementation("com.google.crypto.tink:tink-android:1.13.0")
     // Xray-core (gomobile AAR) is downloaded into app/libs by the CI workflow.
     implementation(fileTree("libs") { include("*.aar") })
     debugImplementation("androidx.compose.ui:ui-tooling")
