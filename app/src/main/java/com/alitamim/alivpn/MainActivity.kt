@@ -14,7 +14,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    HomeScreen()
+                    // Jabal VPN screen (WireGuard/WARP). The old Xray HomeScreen() is still in the
+                    // project and on the main branch.
+                    JabalApp()
                 }
             }
         }
