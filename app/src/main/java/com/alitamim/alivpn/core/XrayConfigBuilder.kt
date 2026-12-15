@@ -3,9 +3,10 @@ package com.alitamim.alivpn.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / trojan / shadowsocks outbound). */
+/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / trojan / shadowsocks / wireguard outbound). */
 object XrayConfigBuilder {
     const val SOCKS_PORT = 10808
+    private const val WARP_ENDPOINT = "162.159.192.1:2408"
 
     fun build(s: VlessServer): String {
         val outbound = when (s.proto) {
@@ -13,7 +14,31 @@ object XrayConfigBuilder {
             "trojan" -> trojan(s)
             else -> vless(s)
         }
+        return assemble(outbound)
+    }
 
+    /** Cloudflare WARP as a WireGuard outbound (with the 3 "reserved" bytes WARP requires). */
+    fun buildWarp(a: WarpAccount): String {
+        val addresses = JSONArray().put(a.addressV4 + "/32")
+        if (a.addressV6.isNotEmpty()) addresses.put(a.addressV6 + "/128")
+        val peer = JSONObject()
+            .put("publicKey", a.peerPublicKey)
+            .put("allowedIPs", JSONArray().put("0.0.0.0/0").put("::/0"))
+            .put("endpoint", WARP_ENDPOINT)
+        val settings = JSONObject()
+            .put("secretKey", a.privateKey)
+            .put("address", addresses)
+            .put("peers", JSONArray().put(peer))
+            .put("mtu", 1280)
+        if (a.reserved.size == 3) settings.put("reserved", JSONArray(a.reserved))
+        val outbound = JSONObject()
+            .put("tag", "proxy")
+            .put("protocol", "wireguard")
+            .put("settings", settings)
+        return assemble(outbound)
+    }
+
+    private fun assemble(outbound: JSONObject): String {
         val inbound = JSONObject()
             .put("tag", "socks-in")
             .put("port", SOCKS_PORT)

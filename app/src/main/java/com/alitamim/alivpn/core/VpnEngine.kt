@@ -12,13 +12,16 @@ import kotlin.coroutines.cancellation.CancellationException
 
 interface VpnEngine {
     suspend fun start(server: VlessServer): Result<Unit>
+    suspend fun startConfig(json: String): Result<Unit>
     fun stop()
 }
 
 /** Starts [AliVpnService] (Xray-core + hev-socks5-tunnel) and waits until it is up or failed. */
 class XrayVpnEngine(private val context: Context) : VpnEngine {
-    override suspend fun start(server: VlessServer): Result<Unit> {
-        val json = XrayConfigBuilder.build(server)
+    override suspend fun start(server: VlessServer): Result<Unit> =
+        startConfig(XrayConfigBuilder.build(server))
+
+    override suspend fun startConfig(json: String): Result<Unit> {
         VpnController.status.value = VpnStatus.Starting
         val intent = Intent(context, AliVpnService::class.java)
             .setAction(AliVpnService.ACTION_START)
