@@ -9,6 +9,8 @@ import com.alitamim.alivpn.core.ConfigRepository
 import com.alitamim.alivpn.core.ServerTester
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
+import com.alitamim.alivpn.core.WarpRegistrar
+import com.alitamim.alivpn.core.XrayConfigBuilder
 import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
@@ -23,11 +25,13 @@ import kotlinx.coroutines.launch
 
 enum class Phase { Idle, Searching, Connecting, Connected, Failed }
 enum class LogKind { Info, Ok, Warn, Error }
+enum class Mode { Xray, Warp }
 
 data class LogLine(val text: String, val kind: LogKind)
 
 data class HomeUiState(
     val phase: Phase = Phase.Idle,
+    val mode: Mode = Mode.Xray,
     val title: String = "قطع است",
     val logs: List<LogLine> = emptyList(),
     val canSwitch: Boolean = false,
@@ -62,12 +66,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Pick the connection mode. Only allowed while disconnected. */
+    fun selectMode(mode: Mode) {
+        val phase = _ui.value.phase
+        if (phase != Phase.Idle && phase != Phase.Failed) return
+        _ui.update { it.copy(mode = mode, canSwitch = mode == Mode.Xray && ranked.size > 1) }
+    }
+
     fun toggle() {
         if (_ui.value.phase == Phase.Idle || _ui.value.phase == Phase.Failed) connect() else disconnect()
     }
 
     fun nextServer() {
-        if (ranked.isEmpty()) return
+        if (_ui.value.mode != Mode.Xray || ranked.isEmpty()) return
         index = (index + 1) % ranked.size
         launchConnect()
     }
@@ -102,6 +113,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         job = viewModelScope.launch {
             engine.stop()
+            if (_ui.value.mode == Mode.Warp) {
+                connectWarp()
+                return@launch
+            }
             if (ranked.isEmpty()) {
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
                 log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
@@ -153,6 +168,33 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             fail("هیچ‌کدام از سرورهای امتحان‌شده وصل نشدند")
         }
+    }
+
+    /** Cloudflare WARP: register a free account once, then tunnel through WireGuard. */
+    private suspend fun connectWarp() {
+        _ui.update { it.copy(phase = Phase.Searching, title = "در حال آماده‌سازی وارپ...", canSwitch = false) }
+        log("دریافت حساب WARP...", LogKind.Info)
+        val account = WarpRegistrar.getOrRegister(getApplication())
+        if (account.isFailure) {
+            fail("ساخت حساب WARP ناموفق: ${account.exceptionOrNull()?.message ?: "خطای شبکه"}")
+            return
+        }
+        _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال...") }
+        log("راه‌اندازی تونل WARP", LogKind.Warn)
+        val started = engine.startConfig(XrayConfigBuilder.buildWarp(account.getOrThrow()))
+        if (started.isFailure) {
+            engine.stop()
+            fail(started.exceptionOrNull()?.message ?: "اتصال WARP ناموفق بود")
+            return
+        }
+        val real = ServerTester.probeViaProxy(CONNECTIVITY_URL)
+        if (real == null) {
+            engine.stop()
+            fail("اینترنت از WARP عبور نکرد (احتمالاً مسدود است)")
+            return
+        }
+        _ui.update { it.copy(phase = Phase.Connected, title = "متصل • WARP (${real}ms)") }
+        log("متصل و تایید شد: WARP • پینگ واقعی ${real}ms", LogKind.Ok)
     }
 
     private fun fmt(ms: Int?): String = if (ms == null) "✗" else "✓ ${ms}ms"
