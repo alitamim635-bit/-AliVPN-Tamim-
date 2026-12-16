@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.VpnService
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,7 +38,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Connects the Jabal VPN screen to the WARP (WireGuard) engine. Only WireGuard is implemented so far. */
+/**
+ * Connects the Jabal VPN screen to the engines.
+ * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen).
+ */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
 
@@ -45,7 +52,7 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.XRAY)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
@@ -74,6 +81,7 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
 fun JabalApp(vm: JabalViewModel = viewModel()) {
     val connected by vm.connected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    var showXray by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -81,26 +89,36 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
         if (result.resultCode == Activity.RESULT_OK) vm.toggle()
     }
 
-    Box(Modifier.fillMaxSize()) {
-        JabalHomeScreen(
-            readyModes = vm.readyModes,
-            connected = connected,
-            onConnectToggle = {
-                val intent = if (vm.isActive()) null else vm.permissionIntent()
-                if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
-            }
-        )
-        message?.let {
-            Text(
-                text = it,
-                color = Color(0xFFFFB74D),
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(24.dp)
+    if (showXray) {
+        // Xray mode: the existing screen with config list, import and delay tests.
+        BackHandler { showXray = false }
+        HomeScreen()
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            JabalHomeScreen(
+                readyModes = vm.readyModes,
+                connected = connected,
+                onConnectToggle = { mode ->
+                    if (mode == JabalMode.XRAY) {
+                        showXray = true
+                    } else {
+                        val intent = if (vm.isActive()) null else vm.permissionIntent()
+                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
+                    }
+                }
             )
+            message?.let {
+                Text(
+                    text = it,
+                    color = Color(0xFFFFB74D),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(24.dp)
+                )
+            }
         }
     }
 }
