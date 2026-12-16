@@ -5,32 +5,73 @@ import android.content.Intent
 import com.alitamim.alivpn.vpn.AliVpnService
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Jabal VPN "WireGuard / WARP" mode: free WARP account -> Xray WireGuard outbound -> AliVpnService. */
+/**
+ * Jabal VPN "WireGuard / WARP" mode: free WARP account -> Xray WireGuard outbound -> AliVpnService.
+ *
+ * "Running" alone does not mean traffic flows (WireGuard is UDP and the default endpoint is often
+ * blocked). So after each start we send a real request through the tunnel; if it fails we stop and
+ * try the next endpoint IP/port (simple auto-connect).
+ */
 class WarpVpnEngine(private val context: Context) {
 
-    suspend fun start(port: Int = WarpConfigBuilder.PORTS.first()): Result<Unit> {
-        val account = WarpRegistrar.getOrRegister(context).getOrElse { return Result.failure(it) }
-        val json = WarpConfigBuilder.build(account, port)
+    @Volatile
+    private var cancelled = false
 
+    suspend fun start(): Result<Unit> {
+        cancelled = false
+        val account = WarpRegistrar.getOrRegister(context).getOrElse { return Result.failure(it) }
+
+        val candidates = buildList {
+            for (p in listOf(2408, 500, 854, 4500)) add(WarpConfigBuilder.ENDPOINT_IP to p)
+            for (ip in WarpConfigBuilder.ENDPOINT_IPS.drop(1)) {
+                add(ip to 2408)
+                add(ip to 500)
+            }
+        }.take(8)
+
+        for ((ip, port) in candidates) {
+            if (cancelled) return Result.failure(IllegalStateException(""))
+            val r = tryEndpoint(account, ip, port)
+            if (r.isSuccess) return r
+            stopService()
+            delay(800)
+        }
+        return if (cancelled) {
+            Result.failure(IllegalStateException(""))
+        } else {
+            Result.failure(IllegalStateException("هیچ‌کدام از سرورهای WARP در شبکه‌ی شما جواب نداد"))
+        }
+    }
+
+    private suspend fun tryEndpoint(a: WarpAccount, ip: String, port: Int): Result<Unit> {
+        val json = WarpConfigBuilder.build(a, port, ip)
         VpnController.status.value = VpnStatus.Starting
         val intent = Intent(context, AliVpnService::class.java)
             .setAction(AliVpnService.ACTION_START)
             .putExtra(AliVpnService.EXTRA_CONFIG, json)
         return try {
             context.startService(intent)
-            val st = withTimeout(20_000) { VpnController.status.first { it !is VpnStatus.Starting } }
+            val st = withTimeout(15_000) { VpnController.status.first { it !is VpnStatus.Starting } }
             when (st) {
-                is VpnStatus.Running -> Result.success(Unit)
+                is VpnStatus.Running ->
+                    if (!cancelled && reachesInternet()) Result.success(Unit)
+                    else Result.failure(IllegalStateException("بدون ترافیک"))
                 is VpnStatus.Failed -> Result.failure(IllegalStateException(st.message))
                 else -> Result.failure(IllegalStateException("سرویس VPN متوقف شد"))
             }
         } catch (e: TimeoutCancellationException) {
-            stop()
             Result.failure(IllegalStateException("زمان اتصال تمام شد"))
         } catch (e: CancellationException) {
             throw e
@@ -39,7 +80,29 @@ class WarpVpnEngine(private val context: Context) {
         }
     }
 
-    fun stop() {
+    /** Real request through the local SOCKS port (no DNS needed: plain IP). */
+    private suspend fun reachesInternet(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT))
+            val c = URL("http://1.1.1.1/").openConnection(proxy) as HttpURLConnection
+            c.connectTimeout = 8_000
+            c.readTimeout = 8_000
+            c.instanceFollowRedirects = false
+            try {
+                c.responseCode in 200..399
+            } finally {
+                c.disconnect()
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun stopService() {
         context.stopService(Intent(context, AliVpnService::class.java))
+    }
+
+    /** Called when the user turns the VPN off; also aborts an attempt that is still searching. */
+    fun stop() {
+        cancelled = true
+        stopService()
     }
 }
