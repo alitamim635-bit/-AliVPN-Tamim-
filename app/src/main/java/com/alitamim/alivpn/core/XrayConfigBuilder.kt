@@ -3,7 +3,7 @@ package com.alitamim.alivpn.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / trojan / shadowsocks outbound). */
+/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / vmess / trojan / shadowsocks outbound). */
 object XrayConfigBuilder {
     const val SOCKS_PORT = 10808
 
@@ -11,6 +11,7 @@ object XrayConfigBuilder {
         val outbound = when (s.proto) {
             "ss" -> shadowsocks(s)
             "trojan" -> trojan(s)
+            "vmess" -> vmess(s)
             else -> vless(s)
         }
 
@@ -50,6 +51,23 @@ object XrayConfigBuilder {
         return JSONObject()
             .put("tag", "proxy")
             .put("protocol", "vless")
+            .put("settings", JSONObject().put("vnext", JSONArray().put(vnext)))
+            .put("streamSettings", stream(s, "none"))
+    }
+
+    private fun vmess(s: VlessServer): JSONObject {
+        val p = s.params
+        val user = JSONObject()
+            .put("id", s.uuid)
+            .put("alterId", p["aid"]?.toIntOrNull() ?: 0)
+            .put("security", p["scy"] ?: "auto")
+        val vnext = JSONObject()
+            .put("address", s.host)
+            .put("port", s.port)
+            .put("users", JSONArray().put(user))
+        return JSONObject()
+            .put("tag", "proxy")
+            .put("protocol", "vmess")
             .put("settings", JSONObject().put("vnext", JSONArray().put(vnext)))
             .put("streamSettings", stream(s, "none"))
     }

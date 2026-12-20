@@ -6,13 +6,13 @@ import android.content.Context
 object ManualConfigStore {
     private const val PREFS = "manual_configs"
     private const val KEY = "links"
-    private val TOKEN = Regex("(?:vless|vmess|trojan|ss)://[^\\s]+")
+    private val TOKEN = Regex("""(?:vless|vmess|trojan|ss)://[^\s]+""")
 
     data class AddResult(
         val added: List<VlessServer>,
         val duplicates: Int,
         val invalid: Int,
-        val vmess: Int
+        val vmess: Int = 0
     )
 
     fun load(context: Context): List<VlessServer> =
@@ -25,10 +25,8 @@ object ManualConfigStore {
         val added = ArrayList<VlessServer>()
         var dup = 0
         var invalid = 0
-        var vmess = 0
         for (m in TOKEN.findAll(text)) {
-            val link = m.value.trimEnd(',', ';', '"', '\'')
-            if (link.startsWith("vmess://")) { vmess++; continue }
+            val link = m.value.trimEnd(',', ';')
             val s = VlessParser.parse(link)
             if (s == null) { invalid++; continue }
             if (!keys.add(s.key)) { dup++; continue }
@@ -39,7 +37,7 @@ object ManualConfigStore {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY, links.joinToString("\n")).apply()
         }
-        return AddResult(added, dup, invalid, vmess)
+        return AddResult(added, dup, invalid)
     }
 
     fun clear(context: Context) {

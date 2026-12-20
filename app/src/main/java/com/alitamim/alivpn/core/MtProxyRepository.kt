@@ -1,5 +1,6 @@
 package com.alitamim.alivpn.core
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,21 +17,30 @@ data class MtProxy(val server: String, val port: Int, val secret: String) {
     val link: String get() = "tg://proxy?server=$server&port=$port&secret=$secret"
 }
 
-/** Collects MTProto proxy links from the same public channels as the configs and checks which ones answer. */
+/** Collects MTProto proxy links from public channels and checks which ones answer. */
 object MtProxyRepository {
     private const val PAGES = 3
-    private const val MAX_CANDIDATES = 90
+    private const val MAX_CANDIDATES = 120
     private const val MAX_RESULTS = 30
+
+    /** Channels that mostly publish Telegram proxies. The config channels are read too. */
+    private val PROXY_CHANNELS = listOf("iMTProxy_ir", "PinkProxy", "darkproxy", "ProxyMtAlpha")
+
     private val HREF = Regex("""(?:https://t\.me/proxy|tg://proxy)\?([^"'<>\s]+)""")
     private val POST_ID = Regex("""data-post=.[^/]+/(\d+)""")
     private val SERVER_OK = Regex("""[A-Za-z0-9.\-]+""")
     private val SECRET_OK = Regex("""[A-Za-z0-9_\-=%]+""")
 
+    /** Every proxy link found in [text] (works for channel pages and for text the user pasted). */
+    fun parseLinks(text: String): List<MtProxy> =
+        HREF.findAll(text.replace("&amp;", "&")).mapNotNull { parse(it.groupValues[1]) }.toList()
+
     /** Proxies whose TCP port answered, fastest first. A TCP answer does not prove MTProto works, but it removes dead ones. */
     suspend fun fetchAlive(): List<Pair<MtProxy, Int>> = withContext(Dispatchers.IO) {
         val found = LinkedHashMap<String, MtProxy>()
+        val channels = (PROXY_CHANNELS + ConfigRepository.TELEGRAM_CHANNELS).distinct()
         val lists = coroutineScope {
-            ConfigRepository.TELEGRAM_CHANNELS.map { ch ->
+            channels.map { ch ->
                 async {
                     try { fetchChannel(ch) } catch (e: Exception) { emptyList<MtProxy>() }
                 }
@@ -52,9 +62,7 @@ object MtProxyRepository {
         repeat(PAGES) {
             val url = "https://t.me/s/$channel" + (before?.let { "?before=$it" } ?: "")
             val html = try { download(url) } catch (e: Exception) { return out }
-            HREF.findAll(html.replace("&amp;", "&")).forEach { m ->
-                parse(m.groupValues[1])?.let { out.add(it) }
-            }
+            out.addAll(parseLinks(html))
             val ids = POST_ID.findAll(html).mapNotNull { it.groupValues[1].toLongOrNull() }.toList()
             val minId = ids.minOrNull() ?: return out
             val prev = before
@@ -93,4 +101,37 @@ object MtProxyRepository {
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36")
         return try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
     }
+}
+
+/** Telegram proxies the user pasted by hand. One tg:// link per line. */
+object MtProxyStore {
+    private const val PREFS = "manual_proxies"
+    private const val KEY = "links"
+
+    fun load(context: Context): List<MtProxy> =
+        raw(context).flatMap { MtProxyRepository.parseLinks(it) }
+
+    /** Returns (added, duplicates). Both 0 means no valid proxy link was found. */
+    fun add(context: Context, text: String): Pair<Int, Int> {
+        val found = MtProxyRepository.parseLinks(text)
+        val lines = raw(context).toMutableList()
+        val keys = load(context).map { it.key }.toMutableSet()
+        var added = 0
+        var dup = 0
+        for (p in found) {
+            if (!keys.add(p.key)) { dup++; continue }
+            lines.add(p.link)
+            added++
+        }
+        if (added > 0) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY, lines.joinToString("\n")).apply()
+        }
+        return added to dup
+    }
+
+    private fun raw(context: Context): List<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "").orEmpty()
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }
 }

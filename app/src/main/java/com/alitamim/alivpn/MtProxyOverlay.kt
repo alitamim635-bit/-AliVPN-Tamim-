@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,11 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alitamim.alivpn.core.MtProxy
 import com.alitamim.alivpn.core.MtProxyRepository
+import com.alitamim.alivpn.core.MtProxyStore
 import kotlinx.coroutines.launch
 
 private val Violet = Color(0xFF8E7CF3)
@@ -44,25 +49,29 @@ private val Muted = Color(0xFF8FA3B5)
 private val Ok = Color(0xFF22C58B)
 
 /**
- * "Telegram proxy" button (below the manual-config button) and a list of working MTProto proxies.
- * Tapping a proxy opens Telegram's own "connect proxy" screen. These proxies only help Telegram.
+ * "Telegram proxy" button (below the manual-config button) with a list of working MTProto proxies
+ * and a button to add one by hand. Tapping a proxy opens Telegram's own "connect proxy" screen.
+ * These proxies only help Telegram.
  */
 @Composable
 fun MtProxyOverlay() {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
+    var addText by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var fetched by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<Pair<MtProxy, Int>>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var manual by remember { mutableStateOf(MtProxyStore.load(context)) }
 
     fun load() {
         if (loading) return
         scope.launch {
             loading = true
-            error = null
             list = try { MtProxyRepository.fetchAlive() } catch (e: Exception) { emptyList() }
-            if (list.isEmpty()) error = "پروکسی سالمی پیدا نشد؛ بعداً دوباره امتحان کنید"
+            fetched = true
             loading = false
         }
     }
@@ -70,6 +79,7 @@ fun MtProxyOverlay() {
     Box(Modifier.fillMaxSize()) {
         OutlinedButton(
             onClick = {
+                manual = MtProxyStore.load(context)
                 show = true
                 if (list.isEmpty()) load()
             },
@@ -86,6 +96,11 @@ fun MtProxyOverlay() {
     }
 
     if (show) {
+        // Manual proxies first (no ping), then the tested ones that are not already saved by hand.
+        val all = ArrayList<Pair<MtProxy, Int?>>()
+        manual.forEach { all.add(it to null) }
+        list.filter { f -> manual.none { it.key == f.first.key } }.forEach { all.add(it.first to it.second) }
+
         AlertDialog(
             onDismissRequest = { show = false },
             containerColor = Panel,
@@ -98,22 +113,28 @@ fun MtProxyOverlay() {
                         "روی یکی بزنید تا در تلگرام باز شود. این پروکسی‌ها فقط برای خود تلگرام است، نه کل گوشی.",
                         fontSize = 12.sp
                     )
-                    Box(Modifier.height(10.dp))
-                    when {
-                        loading -> Text("در حال جستجو و تست...", color = Color.White, fontSize = 13.sp)
-                        error != null -> Text(error ?: "", color = Color(0xFFFFB74D), fontSize = 13.sp)
-                        else -> LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
-                            items(list) { item ->
-                                val p = item.first
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { openInTelegram(context, p) }
-                                        .padding(vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("${p.server}:${p.port}", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                    Text("${item.second}ms", color = Ok, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    if (loading) {
+                        Text("در حال جستجو و تست...", color = Color.White, fontSize = 13.sp)
+                    } else if (fetched && list.isEmpty()) {
+                        Text("پروکسی سالمی از کانال‌ها پیدا نشد", color = Color(0xFFFFB74D), fontSize = 13.sp)
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().height(300.dp)) {
+                        items(all) { item ->
+                            val p = item.first
+                            val ms = item.second
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { openInTelegram(context, p) }
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("${p.server}:${p.port}", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                if (ms == null) {
+                                    Text("دستی", color = Violet, fontSize = 12.sp)
+                                } else {
+                                    Text("${ms}ms", color = Ok, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -121,10 +142,57 @@ fun MtProxyOverlay() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { load() }, enabled = !loading) { Text("تازه‌سازی", color = Violet) }
+                Row {
+                    TextButton(onClick = { showAdd = true }) { Text("＋ افزودن", color = Ok) }
+                    TextButton(onClick = { load() }, enabled = !loading) { Text("تازه‌سازی", color = Violet) }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { show = false }) { Text("بستن", color = Muted) }
+            }
+        )
+    }
+
+    if (showAdd) {
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            containerColor = Panel,
+            titleContentColor = Color.White,
+            textContentColor = Muted,
+            title = { Text("افزودن پروکسی دستی") },
+            text = {
+                OutlinedTextField(
+                    value = addText,
+                    onValueChange = { addText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                    textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                    placeholder = {
+                        Text("https://t.me/proxy?server=...&port=...&secret=...\nیا tg://proxy?... (چند لینک هم می‌شود)", fontSize = 12.sp)
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val (added, dup) = MtProxyStore.add(context, addText)
+                    manual = MtProxyStore.load(context)
+                    val msg = when {
+                        added > 0 -> "$added پروکسی ذخیره شد"
+                        dup > 0 -> "این پروکسی قبلاً اضافه شده بود"
+                        else -> "لینک پروکسی معتبر پیدا نشد"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    if (added > 0) {
+                        addText = ""
+                        showAdd = false
+                    }
+                }) { Text("ذخیره", color = Violet) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    val clip = clipboard.getText()?.text.orEmpty()
+                    if (clip.isNotBlank()) addText = if (addText.isBlank()) clip else addText + "\n" + clip
+                }) { Text("چسباندن", color = Muted) }
             }
         )
     }

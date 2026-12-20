@@ -1,11 +1,12 @@
 package com.alitamim.alivpn.core
 
 import android.util.Base64
+import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it now holds vless, trojan and shadowsocks (ss) servers.
- * [uuid] is the VLESS id, the Trojan password or the Shadowsocks password.
+ * One proxy server. Despite the name it holds vless, vmess, trojan and shadowsocks (ss) servers.
+ * [uuid] is the VLESS/VMess id, the Trojan password or the Shadowsocks password.
  * For ss the cipher is in params["method"].
  */
 data class VlessServer(
@@ -27,6 +28,7 @@ object VlessParser {
         return try {
             when {
                 raw.startsWith("vless://") -> parseUri(raw, "vless")
+                raw.startsWith("vmess://") -> parseVmess(raw)
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
                 raw.startsWith("ss://") -> parseSs(raw)
                 else -> null
@@ -34,6 +36,35 @@ object VlessParser {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** vmess://BASE64(JSON) as written by v2rayN / v2rayNG. */
+    private fun parseVmess(raw: String): VlessServer? {
+        var body = raw.removePrefix("vmess://").trim()
+        val hash = body.indexOf('#')
+        if (hash >= 0) body = body.substring(0, hash)
+        val json = JSONObject(b64(body) ?: return null)
+        val id = json.optString("id")
+        val host = json.optString("add")
+        val port = json.optString("port").toIntOrNull() ?: return null
+        if (id.isEmpty() || host.isEmpty()) return null
+
+        val net = json.optString("net").ifEmpty { "tcp" }
+        val params = HashMap<String, String>()
+        params["type"] = net
+        params["security"] = if (json.optString("tls") == "tls") "tls" else "none"
+        json.optString("sni").takeIf { it.isNotEmpty() }?.let { params["sni"] = it }
+        json.optString("host").takeIf { it.isNotEmpty() }?.let { params["host"] = it }
+        json.optString("fp").takeIf { it.isNotEmpty() }?.let { params["fp"] = it }
+        json.optString("alpn").takeIf { it.isNotEmpty() }?.let { params["alpn"] = it }
+        val path = json.optString("path")
+        if (path.isNotEmpty()) params["path"] = path
+        if (net == "grpc") params["serviceName"] = path
+        // In vmess JSON, "type" is the tcp header type (none / http).
+        if (net == "tcp") params["headerType"] = json.optString("type").ifEmpty { "none" }
+        params["aid"] = json.optString("aid").ifEmpty { "0" }
+        params["scy"] = json.optString("scy").ifEmpty { "auto" }
+        return VlessServer(id, host, port, json.optString("ps"), params, raw, "vmess")
     }
 
     private fun parseUri(raw: String, scheme: String): VlessServer? {

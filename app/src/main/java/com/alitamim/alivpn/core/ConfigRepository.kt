@@ -17,6 +17,7 @@ object ConfigRepository {
         "prrofile_purple",
         "V2ray_Alpha",
         "Alpha_V2ray_Group",
+        "Alpha_V2ray_Iran",
         "ProxyMtAlpha",
         "isubvpn",
         "Mehxray",
@@ -31,8 +32,8 @@ object ConfigRepository {
 
     private const val PAGES_PER_CHANNEL = 4
     private const val MIN_GOOD = 10
-    private val LINK = Regex("(?<![A-Za-z0-9])(?:vless|trojan|ss)://[^\\s<>'\\u00A0\\uFFFC]+")
-    private val POST_ID = Regex("data-post=.[^/]+/(\\d+)")
+    private val LINK = Regex("""(?<![A-Za-z0-9])(?:vless|vmess|trojan|ss)://[^\s<>'\u00A0\uFFFC]+""")
+    private val POST_ID = Regex("""data-post=.[^/]+/(\d+)""")
 
     private val SS_METHODS = setOf(
         "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305",
@@ -82,6 +83,7 @@ object ConfigRepository {
         return when (s.proto) {
             "ss" -> s.uuid.isNotEmpty() && p["method"] in SS_METHODS
             "trojan" -> s.uuid.isNotEmpty() && transportOk(p, "tls")
+            "vmess" -> s.uuid.length == 36 && transportOk(p, "none")
             else -> {
                 if (s.uuid.length != 36) return false
                 val enc = p["encryption"]
@@ -129,7 +131,7 @@ object ConfigRepository {
     }
 
     private fun decode(text: String): String {
-        if (text.contains("vless://") || text.contains("trojan://") || text.contains("ss://")) return text
+        if (text.contains("vless://") || text.contains("vmess://") || text.contains("trojan://") || text.contains("ss://")) return text
         return try {
             String(Base64.decode(text.trim(), Base64.DEFAULT))
         } catch (e: Exception) {
