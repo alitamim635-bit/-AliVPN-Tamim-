@@ -52,6 +52,9 @@ enum class JabalMode(val label: String) {
 private val Cyan = Color(0xFF3DE0D0)
 private val Navy = Color(0xFF0A1420)
 
+/** App name shown on the main screen. */
+private const val APP_TITLE = "jabaltamim"
+
 /**
  * Jabal VPN home screen (UI only).
  *
@@ -77,7 +80,7 @@ fun JabalHomeScreen(
             modifier = Modifier.fillMaxSize().statusBarsPadding().padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("جبل VPN", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text(APP_TITLE, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             Text("فیلترشکن رایگان و متن‌باز", color = Cyan, fontSize = 15.sp)
 
             Spacer(Modifier.weight(1f))
