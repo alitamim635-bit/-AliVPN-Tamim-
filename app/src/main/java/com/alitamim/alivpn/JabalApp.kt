@@ -2,8 +2,11 @@ package com.alitamim.alivpn
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +44,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Connects the Jabal VPN screen to the engines.
- * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen).
+ * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen);
+ * Psiphon opens the official Psiphon app (its tunnel core needs a config only Psiphon Inc. issues).
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
@@ -52,7 +57,7 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.XRAY)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.XRAY, JabalMode.PSIPHON)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
@@ -77,8 +82,29 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** Opens the installed Psiphon app, or its download page if it is not installed. */
+private fun openPsiphon(context: Context) {
+    val pm = context.packageManager
+    val launch = listOf("com.psiphon3.subscription", "com.psiphon3")
+        .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+    try {
+        if (launch != null) {
+            context.startActivity(launch)
+        } else {
+            Toast.makeText(context, "اپ Psiphon نصب نیست؛ صفحهٔ دانلود باز می‌شود", Toast.LENGTH_LONG).show()
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://psiphon.ca/en/download.html"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    } catch (e: Exception) {
+        Toast.makeText(context, "باز کردن Psiphon ناموفق بود", Toast.LENGTH_LONG).show()
+    }
+}
+
 @Composable
 fun JabalApp(vm: JabalViewModel = viewModel()) {
+    val context = LocalContext.current
     val connected by vm.connected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var showXray by remember { mutableStateOf(false) }
@@ -105,11 +131,13 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
                 readyModes = vm.readyModes,
                 connected = connected,
                 onConnectToggle = { mode ->
-                    if (mode == JabalMode.XRAY) {
-                        showXray = true
-                    } else {
-                        val intent = if (vm.isActive()) null else vm.permissionIntent()
-                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
+                    when (mode) {
+                        JabalMode.XRAY -> showXray = true
+                        JabalMode.PSIPHON -> openPsiphon(context)
+                        else -> {
+                            val intent = if (vm.isActive()) null else vm.permissionIntent()
+                            if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
+                        }
                     }
                 }
             )
