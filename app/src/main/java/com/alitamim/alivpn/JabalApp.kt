@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.alitamim.alivpn.core.WarpVpnEngine
+import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,11 +46,12 @@ import kotlinx.coroutines.launch
 /**
  * Connects the Jabal VPN screen to the engines.
  * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen);
- * Psiphon opens its own page that launches the official Psiphon app
+ * Psiphon opens its own page that turns this app's VPN off and launches the official Psiphon app
  * (the Psiphon tunnel core needs a config only Psiphon Inc. issues).
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
+    private val xray = XrayVpnEngine(app)
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -81,19 +83,32 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { _message.value = it.message ?: "اتصال ناموفق بود" }
         }
     }
+
+    /** Turns off every engine of this app (WireGuard and Xray), for example before Psiphon takes over the VPN. */
+    fun stopAll() {
+        try { warp.stop() } catch (e: Exception) { }
+        try { xray.stop() } catch (e: Exception) { }
+        _message.value = null
+    }
 }
 
-/** Opens the installed official Psiphon app. */
-private fun launchPsiphon(context: Context) {
+/** The launch intent of the installed official Psiphon app, or null if it is not installed. */
+private fun psiphonIntent(context: Context): Intent? {
     val pm = context.packageManager
-    val launch = listOf("com.psiphon3.subscription", "com.psiphon3")
+    return listOf("com.psiphon3.subscription", "com.psiphon3")
         .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
-    if (launch == null) {
+}
+
+/** Turns off this app's VPN and opens Psiphon. Does nothing to our VPN if Psiphon is not installed. */
+private fun switchToPsiphon(context: Context, vm: JabalViewModel) {
+    val intent = psiphonIntent(context)
+    if (intent == null) {
         Toast.makeText(context, "اپ Psiphon نصب نیست؛ ابتدا دانلود کنید", Toast.LENGTH_LONG).show()
         return
     }
+    vm.stopAll()
     try {
-        context.startActivity(launch)
+        context.startActivity(intent)
     } catch (e: Exception) {
         Toast.makeText(context, "باز کردن Psiphon ناموفق بود", Toast.LENGTH_LONG).show()
     }
@@ -137,7 +152,7 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     } else if (showPsiphon) {
         BackHandler { showPsiphon = false }
         PsiphonScreen(
-            onOpen = { launchPsiphon(context) },
+            onOpen = { switchToPsiphon(context, vm) },
             onDownload = { openPsiphonDownload(context) },
             onBack = { showPsiphon = false }
         )
