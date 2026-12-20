@@ -12,7 +12,16 @@ import java.net.URL
 
 object ConfigRepository {
     /** Public Telegram channels that publish free configs (read through the t.me/s web preview). */
-    val TELEGRAM_CHANNELS = listOf("ConfigYab_FREE", "prrofile_purple")
+    val TELEGRAM_CHANNELS = listOf(
+        "ConfigYab_FREE",
+        "prrofile_purple",
+        "V2ray_Alpha",
+        "Alpha_V2ray_Group",
+        "ProxyMtAlpha",
+        "isubvpn",
+        "Mehxray",
+        "persianvpnhub"
+    )
 
     /** Fallback: config list produced by the GitHub Actions aggregator. */
     private val GITHUB_SOURCES = listOf(
