@@ -6,6 +6,7 @@ import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alitamim.alivpn.core.ConfigRepository
+import com.alitamim.alivpn.core.ManualConfigStore
 import com.alitamim.alivpn.core.ServerTester
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
@@ -46,6 +47,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(HomeUiState())
     val ui: StateFlow<HomeUiState> = _ui.asStateFlow()
 
+    private val _manualCount = MutableStateFlow(ManualConfigStore.load(app).size)
+    /** How many hand-pasted configs are saved. */
+    val manualCount: StateFlow<Int> = _manualCount.asStateFlow()
+
     private var ranked: List<Pair<VlessServer, Int>> = emptyList()
     private var index = 0
     private var job: Job? = null
@@ -60,6 +65,28 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** Saves configs pasted by the user and returns a short message for a toast. */
+    fun addManual(text: String): String {
+        val r = ManualConfigStore.add(getApplication(), text)
+        _manualCount.value = ManualConfigStore.load(getApplication()).size
+        if (r.added.isNotEmpty()) {
+            // Put them first in the current list so "next server" and the next connect use them.
+            if (ranked.isNotEmpty()) {
+                ranked = r.added.map { it to 0 } +
+                    ranked.filter { p -> r.added.none { it.key == p.first.key } }
+                if (_ui.value.phase != Phase.Connected) index = 0
+                _ui.update { it.copy(canSwitch = ranked.size > 1) }
+            }
+            log("${r.added.size} کانفیگ دستی اضافه شد", LogKind.Ok)
+        }
+        val parts = ArrayList<String>()
+        if (r.added.isNotEmpty()) parts.add("${r.added.size} کانفیگ ذخیره شد")
+        if (r.duplicates > 0) parts.add("${r.duplicates} تکراری")
+        if (r.vmess > 0) parts.add("${r.vmess} لینک vmess پشتیبانی نمی‌شود")
+        if (r.invalid > 0) parts.add("${r.invalid} لینک نامعتبر")
+        return if (parts.isEmpty()) "لینک معتبر پیدا نشد" else parts.joinToString(" • ")
     }
 
     fun toggle() {
@@ -103,21 +130,29 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             engine.stop()
             if (ranked.isEmpty()) {
+                val manual = ManualConfigStore.load(getApplication())
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
+                if (manual.isNotEmpty()) log("${manual.size} کانفیگ دستی در ابتدای فهرست", LogKind.Ok)
                 log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
                 val servers = ConfigRepository.fetch()
-                if (servers.isEmpty()) {
+                if (servers.isEmpty() && manual.isEmpty()) {
                     fail("کانفیگی دریافت نشد؛ اینترنت را بررسی کنید")
                     return@launch
                 }
-                val vless = servers.count { it.proto == "vless" }
-                val trojan = servers.count { it.proto == "trojan" }
-                val ss = servers.count { it.proto == "ss" }
-                log("${servers.size} کانفیگ دریافت شد (VLESS $vless • Trojan $trojan • SS $ss)", LogKind.Ok)
-                log("تست سرعت روی ۲۰ سرور (موج‌به‌موج)...", LogKind.Info)
-                ranked = ServerTester.rank(servers) { done, total, alive ->
-                    log("تست $done از $total • سالم: $alive", LogKind.Info)
+                var auto: List<Pair<VlessServer, Int>> = emptyList()
+                if (servers.isNotEmpty()) {
+                    val vless = servers.count { it.proto == "vless" }
+                    val trojan = servers.count { it.proto == "trojan" }
+                    val ss = servers.count { it.proto == "ss" }
+                    log("${servers.size} کانفیگ دریافت شد (VLESS $vless • Trojan $trojan • SS $ss)", LogKind.Ok)
+                    log("تست سرعت روی ۲۰ سرور (موج‌به‌موج)...", LogKind.Info)
+                    auto = ServerTester.rank(servers) { done, total, alive ->
+                        log("تست $done از $total • سالم: $alive", LogKind.Info)
+                    }
                 }
+                // Manual configs go first (ping 0 = not tested), then the tested automatic ones.
+                ranked = manual.map { it to 0 } +
+                    auto.filter { a -> manual.none { it.key == a.first.key } }
                 if (ranked.isEmpty()) {
                     fail("هیچ سرور سالمی پیدا نشد")
                     return@launch
@@ -129,7 +164,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             while (attempts < MAX_ATTEMPTS) {
                 val (server, ping) = ranked[index % ranked.size]
                 _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال...") }
-                log("راه‌اندازی تونل روی ${server.label} (پینگ ${ping}ms)", LogKind.Warn)
+                val pingText = if (ping == 0) "کانفیگ دستی" else "پینگ ${ping}ms"
+                log("راه‌اندازی تونل روی ${server.label} ($pingText)", LogKind.Warn)
 
                 val started = engine.start(server)
                 if (started.isSuccess) {

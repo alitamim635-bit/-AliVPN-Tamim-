@@ -90,9 +90,14 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     }
 
     if (showXray) {
-        // Xray mode: the existing screen with config list, import and delay tests.
+        // Xray mode: the existing screen with config list and delay tests,
+        // plus the manual-config button drawn on top of it.
         BackHandler { showXray = false }
-        HomeScreen()
+        val homeVm: HomeViewModel = viewModel()
+        Box(Modifier.fillMaxSize()) {
+            HomeScreen(homeVm)
+            ManualConfigOverlay(homeVm)
+        }
     } else {
         Box(Modifier.fillMaxSize()) {
             JabalHomeScreen(
