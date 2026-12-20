@@ -45,7 +45,8 @@ import kotlinx.coroutines.launch
 /**
  * Connects the Jabal VPN screen to the engines.
  * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen);
- * Psiphon opens the official Psiphon app (its tunnel core needs a config only Psiphon Inc. issues).
+ * Psiphon opens its own page that launches the official Psiphon app
+ * (the Psiphon tunnel core needs a config only Psiphon Inc. issues).
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
@@ -82,23 +83,30 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** Opens the installed Psiphon app, or its download page if it is not installed. */
-private fun openPsiphon(context: Context) {
+/** Opens the installed official Psiphon app. */
+private fun launchPsiphon(context: Context) {
     val pm = context.packageManager
     val launch = listOf("com.psiphon3.subscription", "com.psiphon3")
         .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+    if (launch == null) {
+        Toast.makeText(context, "اپ Psiphon نصب نیست؛ ابتدا دانلود کنید", Toast.LENGTH_LONG).show()
+        return
+    }
     try {
-        if (launch != null) {
-            context.startActivity(launch)
-        } else {
-            Toast.makeText(context, "اپ Psiphon نصب نیست؛ صفحهٔ دانلود باز می‌شود", Toast.LENGTH_LONG).show()
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://psiphon.ca/en/download.html"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
+        context.startActivity(launch)
     } catch (e: Exception) {
         Toast.makeText(context, "باز کردن Psiphon ناموفق بود", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun openPsiphonDownload(context: Context) {
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://psiphon.ca/en/download.html"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (e: Exception) {
+        Toast.makeText(context, "مرورگری برای باز کردن لینک پیدا نشد", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -108,6 +116,7 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     val connected by vm.connected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var showXray by remember { mutableStateOf(false) }
+    var showPsiphon by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -125,6 +134,13 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
             ManualConfigOverlay(homeVm)
             MtProxyOverlay()
         }
+    } else if (showPsiphon) {
+        BackHandler { showPsiphon = false }
+        PsiphonScreen(
+            onOpen = { launchPsiphon(context) },
+            onDownload = { openPsiphonDownload(context) },
+            onBack = { showPsiphon = false }
+        )
     } else {
         Box(Modifier.fillMaxSize()) {
             JabalHomeScreen(
@@ -133,7 +149,7 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
                 onConnectToggle = { mode ->
                     when (mode) {
                         JabalMode.XRAY -> showXray = true
-                        JabalMode.PSIPHON -> openPsiphon(context)
+                        JabalMode.PSIPHON -> showPsiphon = true
                         else -> {
                             val intent = if (vm.isActive()) null else vm.permissionIntent()
                             if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
