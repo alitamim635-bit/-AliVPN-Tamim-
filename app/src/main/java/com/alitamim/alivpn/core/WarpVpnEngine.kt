@@ -22,32 +22,42 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * "Running" alone does not mean traffic flows (WireGuard is UDP and the default endpoint is often
  * blocked). So after each start we send a real request through the tunnel; if it fails we stop and
- * try the next endpoint IP/port (simple auto-connect).
+ * try the next endpoint IP/port (simple auto-connect). Many Iranian networks block port 2408 but
+ * leave some of Cloudflare's other WARP ports open, so we spread attempts over IPs and ports.
  */
 class WarpVpnEngine(private val context: Context) {
+
+    private companion object {
+        /** Ports Cloudflare WARP answers on, most likely first. */
+        val TRY_PORTS = listOf(
+            2408, 500, 4500, 854, 1701, 8886, 880, 890,
+            903, 934, 987, 2371, 3138, 5279, 7152, 8742
+        )
+        const val START_TIMEOUT_MS = 10_000L
+        const val PROBE_TIMEOUT_MS = 5_000
+    }
 
     @Volatile
     private var cancelled = false
 
-    suspend fun start(): Result<Unit> {
+    /** [onProgress] gets (attempt number, total attempts) before each try. */
+    suspend fun start(onProgress: (Int, Int) -> Unit = { _, _ -> }): Result<Unit> {
         cancelled = false
         val account = WarpRegistrar.getOrRegister(context).getOrElse { return Result.failure(it) }
 
-        val candidates = buildList {
-            for (p in listOf(2408, 500, 854, 4500)) add(WarpConfigBuilder.ENDPOINT_IP to p)
-            for (ip in WarpConfigBuilder.ENDPOINT_IPS.drop(1)) {
-                add(ip to 2408)
-                add(ip to 500)
-            }
-        }.take(8)
+        val ips = WarpConfigBuilder.ENDPOINT_IPS
+        // Same port with a different IP range each time, so one blocked range does not sink everything.
+        val candidates = TRY_PORTS.mapIndexed { i, port -> ips[i % ips.size] to port }
 
-        for ((ip, port) in candidates) {
+        for ((n, c) in candidates.withIndex()) {
             if (cancelled) return Result.failure(IllegalStateException(""))
-            val r = tryEndpoint(account, ip, port)
+            onProgress(n + 1, candidates.size)
+            val r = tryEndpoint(account, c.first, c.second)
             if (r.isSuccess) return r
             stopService()
-            delay(800)
+            delay(600)
         }
+        VpnController.status.value = VpnStatus.Stopped
         return if (cancelled) {
             Result.failure(IllegalStateException(""))
         } else {
@@ -63,7 +73,7 @@ class WarpVpnEngine(private val context: Context) {
             .putExtra(AliVpnService.EXTRA_CONFIG, json)
         return try {
             context.startService(intent)
-            val st = withTimeout(15_000) { VpnController.status.first { it !is VpnStatus.Starting } }
+            val st = withTimeout(START_TIMEOUT_MS) { VpnController.status.first { it !is VpnStatus.Starting } }
             when (st) {
                 is VpnStatus.Running ->
                     if (!cancelled && reachesInternet()) Result.success(Unit)
@@ -85,8 +95,8 @@ class WarpVpnEngine(private val context: Context) {
         runCatching {
             val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT))
             val c = URL("http://1.1.1.1/").openConnection(proxy) as HttpURLConnection
-            c.connectTimeout = 8_000
-            c.readTimeout = 8_000
+            c.connectTimeout = PROBE_TIMEOUT_MS
+            c.readTimeout = PROBE_TIMEOUT_MS
             c.instanceFollowRedirects = false
             try {
                 c.responseCode in 200..399
