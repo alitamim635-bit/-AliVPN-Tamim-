@@ -26,14 +26,16 @@ data class WarpAccount(
  * Registers a free WARP account once (same flow as the open-source wgcf tool) and keeps it
  * in SharedPreferences. The registration call needs internet access to api.cloudflareclient.com;
  * if that host is blocked, register while connected through another working mode.
+ * WoW mode needs a second account, stored separately.
  */
 object WarpRegistrar {
     private const val PREFS = "jabal_warp"
+    private const val PREFS_SECOND = "jabal_warp_second"
     private const val API = "https://api.cloudflareclient.com/v0a1922/reg"
     private const val DEFAULT_PEER = "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo="
 
-    fun load(context: Context): WarpAccount? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun load(context: Context, prefsName: String): WarpAccount? {
+        val p = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val priv = p.getString("priv", null) ?: return null
         val v4 = p.getString("v4", null) ?: return null
         return WarpAccount(
@@ -46,8 +48,8 @@ object WarpRegistrar {
         )
     }
 
-    private fun save(context: Context, a: WarpAccount) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    private fun save(context: Context, prefsName: String, a: WarpAccount) {
+        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
             .putString("priv", a.privateKey)
             .putString("peer", a.peerPublicKey)
             .putString("v4", a.addressV4)
@@ -56,11 +58,13 @@ object WarpRegistrar {
             .apply()
     }
 
-    suspend fun getOrRegister(context: Context): Result<WarpAccount> = withContext(Dispatchers.IO) {
-        val saved = load(context)
-        if (saved != null) return@withContext Result.success(saved)
-        runCatching { register().also { save(context, it) } }
-    }
+    suspend fun getOrRegister(context: Context, second: Boolean = false): Result<WarpAccount> =
+        withContext(Dispatchers.IO) {
+            val name = if (second) PREFS_SECOND else PREFS
+            val saved = load(context, name)
+            if (saved != null) return@withContext Result.success(saved)
+            runCatching { register().also { save(context, name, it) } }
+        }
 
     private fun register(): WarpAccount {
         val priv = X25519.generatePrivateKey()

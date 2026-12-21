@@ -18,7 +18,7 @@ import java.net.URL
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Jabal VPN "WireGuard / WARP" mode: free WARP account -> Xray WireGuard outbound -> AliVpnService.
+ * Jabal VPN "WireGuard / WARP" and "WoW" modes: free WARP account(s) -> Xray WireGuard -> AliVpnService.
  *
  * "Running" alone does not mean traffic flows (WireGuard is UDP and the default endpoint is often
  * blocked). So after each start we send a real request through the tunnel; if it fails we stop and
@@ -31,13 +31,18 @@ class WarpVpnEngine(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("warp_endpoint", Context.MODE_PRIVATE)
 
-    suspend fun start(): Result<Unit> {
+    suspend fun start(wow: Boolean = false): Result<Unit> {
         cancelled = false
         val account = WarpRegistrar.getOrRegister(context).getOrElse { return Result.failure(it) }
+        val inner = if (wow) {
+            WarpRegistrar.getOrRegister(context, second = true).getOrElse { return Result.failure(it) }
+        } else {
+            null
+        }
 
         for ((ip, port) in candidates()) {
             if (cancelled) return Result.failure(IllegalStateException(""))
-            val r = tryEndpoint(account, ip, port)
+            val r = tryEndpoint(account, inner, ip, port)
             if (r.isSuccess) {
                 prefs.edit().putString("ip", ip).putInt("port", port).apply()
                 return r
@@ -61,8 +66,8 @@ class WarpVpnEngine(private val context: Context) {
         return (listOfNotNull(last) + mixed).distinct().take(12)
     }
 
-    private suspend fun tryEndpoint(a: WarpAccount, ip: String, port: Int): Result<Unit> {
-        val json = WarpConfigBuilder.build(a, port, ip)
+    private suspend fun tryEndpoint(a: WarpAccount, inner: WarpAccount?, ip: String, port: Int): Result<Unit> {
+        val json = WarpConfigBuilder.build(a, port, ip, inner)
         VpnController.status.value = VpnStatus.Starting
         val intent = Intent(context, AliVpnService::class.java)
             .setAction(AliVpnService.ACTION_START)
