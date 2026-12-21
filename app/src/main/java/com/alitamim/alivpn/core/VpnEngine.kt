@@ -42,6 +42,11 @@ class XrayVpnEngine(private val context: Context) : VpnEngine {
     }
 
     override fun stop() {
-        context.stopService(Intent(context, AliVpnService::class.java))
+        VpnController.status.value = VpnStatus.Stopped
+        runCatching {
+            context.startService(
+                Intent(context, AliVpnService::class.java).setAction(AliVpnService.ACTION_STOP)
+            )
+        }
     }
 }
