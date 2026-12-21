@@ -17,6 +17,8 @@ class AliVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.alitamim.alivpn.START"
         const val EXTRA_CONFIG = "config"
+        /** Another program (the MASQUE core) already listens on the SOCKS port, so do not start Xray. */
+        const val EXTRA_SOCKS_ONLY = "socks_only"
         private const val TUN_ADDRESS = "10.10.14.1"
         private const val TUN_ADDRESS6 = "fc00::1"
         private const val MTU = 1500
@@ -34,11 +36,12 @@ class AliVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val config = intent?.getStringExtra(EXTRA_CONFIG)
-        if (intent?.action != ACTION_START || config == null) {
+        val socksOnly = intent?.getBooleanExtra(EXTRA_SOCKS_ONLY, false) == true
+        if (intent?.action != ACTION_START || (config == null && !socksOnly)) {
             stopSelf()
             return START_NOT_STICKY
         }
-        Thread { startEngine(config) }.start()
+        Thread { startEngine(config.orEmpty(), socksOnly) }.start()
         return START_NOT_STICKY
     }
 
@@ -50,12 +53,14 @@ class AliVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun startEngine(config: String) {
+    private fun startEngine(config: String, socksOnly: Boolean) {
         try {
             stopEngine()
 
-            Seq.setContext(applicationContext)
-            Libv2ray.initCoreEnv(filesDir.absolutePath, xudpBaseKey())
+            if (!socksOnly) {
+                Seq.setContext(applicationContext)
+                Libv2ray.initCoreEnv(filesDir.absolutePath, xudpBaseKey())
+            }
 
             val builder = Builder()
                 .setSession("AliVPN")
@@ -73,10 +78,12 @@ class AliVpnService : VpnService() {
             val iface = builder.establish() ?: throw IllegalStateException("مجوز VPN داده نشده است")
             tun = iface
 
-            val ctl = Libv2ray.newCoreController(callback)
-            ctl.startLoop(config, 0)
-            if (!ctl.isRunning) throw IllegalStateException("هسته Xray راه‌اندازی نشد")
-            controller = ctl
+            if (!socksOnly) {
+                val ctl = Libv2ray.newCoreController(callback)
+                ctl.startLoop(config, 0)
+                if (!ctl.isRunning) throw IllegalStateException("هسته Xray راه‌اندازی نشد")
+                controller = ctl
+            }
 
             val yaml = File(filesDir, "hev-socks5-tunnel.yaml")
             yaml.writeText(

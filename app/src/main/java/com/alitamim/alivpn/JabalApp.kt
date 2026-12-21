@@ -23,6 +23,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.alitamim.alivpn.core.MasqueVpnEngine
 import com.alitamim.alivpn.core.WarpVpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
@@ -37,12 +38,12 @@ import kotlinx.coroutines.launch
 
 /**
  * Connects the Jabal VPN screen to the engines.
- * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen);
- * Psiphon opens its own page that turns this app's VPN off and launches the official Psiphon app
- * (the Psiphon tunnel core needs a config only Psiphon Inc. issues).
+ * WireGuard (WARP) and MASQUE (WARP over QUIC) run from here; Xray opens the existing config
+ * screen (HomeScreen). The Psiphon page is still in the project but its chip is not enabled.
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
+    private val masque = MasqueVpnEngine(app)
     private val xray = XrayVpnEngine(app)
 
     private val _message = MutableStateFlow<String?>(null)
@@ -52,26 +53,35 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.XRAY, JabalMode.PSIPHON)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.MASQUE, JabalMode.XRAY)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
         return s is VpnStatus.Running || s is VpnStatus.Starting
     }
 
+    /** True while a connection attempt is still searching (its messages start with "در حال"). */
+    fun isSearching(): Boolean = _message.value?.startsWith("در حال") == true
+
     /** Null if the VPN permission is already granted, otherwise the system dialog intent. */
     fun permissionIntent(): Intent? = VpnService.prepare(getApplication())
 
-    fun toggle() {
-        // Also covers "still searching for a working WARP route": tapping again cancels it.
-        if (isActive() || _message.value?.startsWith("در حال") == true) {
+    fun toggle(mode: JabalMode) {
+        // Also covers "still searching": tapping again cancels it.
+        if (isActive() || isSearching()) {
             warp.stop()
+            masque.stop()
             _message.value = null
             return
         }
         viewModelScope.launch {
             _message.value = "در حال اتصال…"
-            warp.start { n, total -> _message.value = "در حال امتحان مسیر $n از $total…" }
+            val result = if (mode == JabalMode.MASQUE) {
+                masque.start { _message.value = it }
+            } else {
+                warp.start { n, total -> _message.value = "در حال امتحان مسیر $n از $total…" }
+            }
+            result
                 .onSuccess { _message.value = null }
                 .onFailure {
                     // An empty message means the user cancelled.
@@ -80,9 +90,10 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Turns off every engine of this app (WireGuard and Xray), for example before Psiphon takes over the VPN. */
+    /** Turns off every engine of this app (WireGuard, MASQUE and Xray). */
     fun stopAll() {
         try { warp.stop() } catch (e: Exception) { }
+        try { masque.stop() } catch (e: Exception) { }
         try { xray.stop() } catch (e: Exception) { }
         _message.value = null
     }
@@ -128,11 +139,13 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     val message by vm.message.collectAsStateWithLifecycle()
     var showXray by remember { mutableStateOf(false) }
     var showPsiphon by remember { mutableStateOf(false) }
+    // The mode the user tapped before the system VPN permission dialog appeared.
+    var pendingMode by remember { mutableStateOf(JabalMode.WIREGUARD) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) vm.toggle()
+        if (result.resultCode == Activity.RESULT_OK) vm.toggle(pendingMode)
     }
 
     if (showXray) {
@@ -162,9 +175,9 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
                     JabalMode.XRAY -> showXray = true
                     JabalMode.PSIPHON -> showPsiphon = true
                     else -> {
-                        val searching = message?.startsWith("در حال") == true
-                        val intent = if (vm.isActive() || searching) null else vm.permissionIntent()
-                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
+                        pendingMode = mode
+                        val intent = if (vm.isActive() || vm.isSearching()) null else vm.permissionIntent()
+                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle(mode)
                     }
                 }
             }
