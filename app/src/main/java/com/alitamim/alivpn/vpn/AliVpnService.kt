@@ -18,6 +18,7 @@ class AliVpnService : VpnService() {
         const val ACTION_START = "com.alitamim.alivpn.START"
         const val EXTRA_CONFIG = "config"
         private const val TUN_ADDRESS = "10.10.14.1"
+        private const val TUN_ADDRESS6 = "fc00::1"
         private const val MTU = 1500
     }
 
@@ -61,6 +62,10 @@ class AliVpnService : VpnService() {
                 .setMtu(MTU)
                 .addAddress(TUN_ADDRESS, 30)
                 .addRoute("0.0.0.0", 0)
+                // IPv6 goes into the tunnel too. Without this, apps that use IPv6 bypass the VPN
+                // and sites see the real (Iranian) address.
+                .addAddress(TUN_ADDRESS6, 126)
+                .addRoute("::", 0)
                 .addDnsServer("1.1.1.1")
                 .addDnsServer("8.8.8.8")
                 // The core's own sockets must not loop back into the tunnel.
@@ -79,6 +84,7 @@ class AliVpnService : VpnService() {
                 tunnel:
                   mtu: $MTU
                   ipv4: $TUN_ADDRESS
+                  ipv6: '$TUN_ADDRESS6'
                 socks5:
                   port: ${XrayConfigBuilder.SOCKS_PORT}
                   address: 127.0.0.1

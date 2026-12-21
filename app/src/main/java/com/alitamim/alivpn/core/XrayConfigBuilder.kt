@@ -27,6 +27,20 @@ object XrayConfigBuilder {
                     .put("destOverride", JSONArray().put("http").put("tls"))
             )
 
+        // Splits the TLS hello into small pieces. Many Iranian networks block by reading the
+        // server name in the first packet, and this gets past that. Used only by TLS outbounds.
+        val fragment = JSONObject()
+            .put("tag", "fragment")
+            .put("protocol", "freedom")
+            .put(
+                "settings", JSONObject().put(
+                    "fragment", JSONObject()
+                        .put("packets", "tlshello")
+                        .put("length", "100-200")
+                        .put("interval", "10-20")
+                )
+            )
+
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("inbounds", JSONArray().put(inbound))
@@ -34,6 +48,7 @@ object XrayConfigBuilder {
                 "outbounds", JSONArray()
                     .put(outbound)
                     .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+                    .put(fragment)
             )
             .toString()
     }
@@ -104,15 +119,19 @@ object XrayConfigBuilder {
         val sni = p["sni"] ?: p["host"] ?: s.host
 
         when (security) {
-            "tls" -> stream.put(
-                "tlsSettings", JSONObject()
-                    .put("serverName", sni)
-                    .put("fingerprint", p["fp"] ?: "chrome")
-                    .put("allowInsecure", p["allowInsecure"] == "1" || p["allowInsecure"] == "true")
-                    .apply {
-                        p["alpn"]?.let { a -> put("alpn", JSONArray(a.split(","))) }
-                    }
-            )
+            "tls" -> {
+                stream.put(
+                    "tlsSettings", JSONObject()
+                        .put("serverName", sni)
+                        .put("fingerprint", p["fp"] ?: "chrome")
+                        .put("allowInsecure", p["allowInsecure"] == "1" || p["allowInsecure"] == "true")
+                        .apply {
+                            p["alpn"]?.let { a -> put("alpn", JSONArray(a.split(","))) }
+                        }
+                )
+                // Send the TLS hello in fragments (see the "fragment" outbound in build()).
+                stream.put("sockopt", JSONObject().put("dialerProxy", "fragment"))
+            }
             "reality" -> stream.put(
                 "realitySettings", JSONObject()
                     .put("serverName", sni)
