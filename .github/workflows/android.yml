@@ -60,7 +60,9 @@ jobs:
           TAG=$(git ls-remote --tags https://github.com/2dust/AndroidLibXrayLite | grep "$SHA" | sed 's#.*refs/tags/##; s#\^{}##' | head -n1 || true)
           if [ -z "$TAG" ]; then
             TAG=$(curl -s https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest | grep '"tag_name"' | cut -d'"' -f4)
-          f
+          fi           
+          TAG=v26.12.11
+          echo "libv2ray tag: $TAG"
           echo "libv2ray tag: $TAG"
           mkdir -p app/libs
           curl -fL -o app/libs/libv2ray.aar "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar"
