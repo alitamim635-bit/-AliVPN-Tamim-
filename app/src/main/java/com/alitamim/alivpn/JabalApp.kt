@@ -12,21 +12,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -71,16 +63,20 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
     fun permissionIntent(): Intent? = VpnService.prepare(getApplication())
 
     fun toggle() {
-        if (isActive()) {
+        // Also covers "still searching for a working WARP route": tapping again cancels it.
+        if (isActive() || _message.value?.startsWith("در حال") == true) {
             warp.stop()
             _message.value = null
             return
         }
         viewModelScope.launch {
             _message.value = "در حال اتصال…"
-            warp.start()
+            warp.start { n, total -> _message.value = "در حال امتحان مسیر $n از $total…" }
                 .onSuccess { _message.value = null }
-                .onFailure { _message.value = it.message ?: "اتصال ناموفق بود" }
+                .onFailure {
+                    // An empty message means the user cancelled.
+                    _message.value = it.message?.takeIf { m -> m.isNotBlank() }
+                }
         }
     }
 
@@ -157,33 +153,21 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
             onBack = { showPsiphon = false }
         )
     } else {
-        Box(Modifier.fillMaxSize()) {
-            JabalHomeScreen(
-                readyModes = vm.readyModes,
-                connected = connected,
-                onConnectToggle = { mode ->
-                    when (mode) {
-                        JabalMode.XRAY -> showXray = true
-                        JabalMode.PSIPHON -> showPsiphon = true
-                        else -> {
-                            val intent = if (vm.isActive()) null else vm.permissionIntent()
-                            if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
-                        }
+        JabalHomeScreen(
+            readyModes = vm.readyModes,
+            connected = connected,
+            statusMessage = message,
+            onConnectToggle = { mode ->
+                when (mode) {
+                    JabalMode.XRAY -> showXray = true
+                    JabalMode.PSIPHON -> showPsiphon = true
+                    else -> {
+                        val searching = message?.startsWith("در حال") == true
+                        val intent = if (vm.isActive() || searching) null else vm.permissionIntent()
+                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
                     }
                 }
-            )
-            message?.let {
-                Text(
-                    text = it,
-                    color = Color(0xFFFFB74D),
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(24.dp)
-                )
             }
-        }
+        )
     }
 }
