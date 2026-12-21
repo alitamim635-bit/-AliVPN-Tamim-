@@ -9,6 +9,7 @@ import org.json.JSONObject
  *
  * The endpoint is an IP (not a hostname) so no DNS lookup is needed while the tunnel starts.
  * [WarpVpnEngine] tries several IP/port pairs because many networks block the default one.
+ * UDP noise (Xray finalmask) is sent before the data to disguise the start of the WireGuard flow.
  */
 object WarpConfigBuilder {
     const val ENDPOINT_IP = "162.159.192.1"
@@ -38,6 +39,7 @@ object WarpConfigBuilder {
                     .put("mtu", 1280)
                     .put("reserved", JSONArray(a.reserved))
             )
+            .put("streamSettings", JSONObject().put("finalmask", noiseMask()))
 
         val inbound = JSONObject()
             .put("tag", "socks-in")
@@ -55,5 +57,17 @@ object WarpConfigBuilder {
                     .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
             )
             .toString()
+    }
+
+    /** A few random packets with short pauses, sent again after a while. */
+    private fun noiseMask(): JSONObject {
+        val noise = JSONArray()
+        repeat(3) {
+            noise.put(JSONObject().put("rand", "10-50").put("delay", "5-10"))
+        }
+        val mask = JSONObject()
+            .put("type", "noise")
+            .put("settings", JSONObject().put("reset", "30-60").put("noise", noise))
+        return JSONObject().put("udp", JSONArray().put(mask))
     }
 }
