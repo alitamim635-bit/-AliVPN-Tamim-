@@ -63,15 +63,21 @@ private const val APP_TITLE = "jabaltamim"
  *
  * [readyModes] lists modes whose engine is actually implemented. Tapping connect on a
  * mode that is not in this set shows a message instead of faking a connection.
+ *
+ * [statusMessage] (for example "trying route 3 of 16" or an error) replaces the status line
+ * under the button, so it never covers the mode chips.
  */
 @Composable
 fun JabalHomeScreen(
     readyModes: Set<JabalMode> = emptySet(),
     connected: Boolean = false,
+    statusMessage: String? = null,
     onConnectToggle: (JabalMode) -> Unit = {}
 ) {
     var selected by remember { mutableStateOf(JabalMode.WIREGUARD) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // While a message is shown the tunnel is still being tested, so do not show "connected" yet.
+    val live = connected && statusMessage == null
 
     Box(Modifier.fillMaxSize().background(Navy)) {
         JabalBackground()
@@ -90,7 +96,7 @@ fun JabalHomeScreen(
                     .size(120.dp)
                     .clip(CircleShape)
                     .background(Navy.copy(alpha = 0.7f))
-                    .border(3.dp, if (connected) Cyan else Color.White.copy(alpha = 0.5f), CircleShape)
+                    .border(3.dp, if (live) Cyan else Color.White.copy(alpha = 0.5f), CircleShape)
                     .clickable {
                         if (selected in readyModes) {
                             notice = null
@@ -104,15 +110,16 @@ fun JabalHomeScreen(
                 Icon(
                     Icons.Filled.PowerSettingsNew,
                     contentDescription = "اتصال",
-                    tint = if (connected) Cyan else Color.White,
+                    tint = if (live) Cyan else Color.White,
                     modifier = Modifier.size(56.dp)
                 )
             }
 
             Spacer(Modifier.height(12.dp))
+            val line = notice ?: statusMessage
             Text(
-                text = notice ?: if (connected) "متصل شد" else "برای اتصال لمس کنید",
-                color = if (notice != null) Color(0xFFFFB74D) else Color.White,
+                text = line ?: if (live) "متصل شد" else "برای اتصال لمس کنید",
+                color = if (line != null) Color(0xFFFFB74D) else Color.White,
                 fontSize = 15.sp,
                 textAlign = TextAlign.Center
             )
