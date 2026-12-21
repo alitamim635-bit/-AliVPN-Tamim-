@@ -24,7 +24,7 @@ object MtProxyRepository {
     private const val MAX_RESULTS = 30
 
     /** Channels that mostly publish Telegram proxies. The config channels are read too. */
-    private val PROXY_CHANNELS = listOf("iMTProxy_ir", "PinkProxy", "darkproxy", "ProxyMtAlpha")
+    private val PROXY_CHANNELS = listOf("iMTProxy_ir", "PinkProxy", "darkproxy", "TelMTProto", "ProxyMtAlpha")
 
     private val HREF = Regex("""(?:https://t\.me/proxy|tg://proxy)\?([^"'<>\s]+)""")
     private val POST_ID = Regex("""data-post=.[^/]+/(\d+)""")
