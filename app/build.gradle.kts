@@ -42,7 +42,28 @@ android {
     buildFeatures {
         compose = true
     }
+
+    packaging {
+        jniLibs {
+            // Unpack the native files at install time. The MASQUE core (libusque.so) is a
+            // program that the app starts as a separate process, so it must exist as a real file.
+            useLegacyPackaging = true
+            // Do not strip the Go program.
+            keepDebugSymbols += "**/libusque.so"
+        }
+    }
 }
+
+// Builds the MASQUE core (usque) with the Go toolchain of the build machine. It never fails the
+// build: if Go or the download is missing, the app still builds and MASQUE reports "core missing".
+val buildUsque = tasks.register<Exec>("buildUsque") {
+    val out = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libusque.so").asFile
+    val script = layout.projectDirectory.file("scripts/build-usque.sh").asFile
+    onlyIf { !out.exists() }
+    isIgnoreExitValue = true
+    commandLine("bash", script.absolutePath, out.absolutePath)
+}
+tasks.named("preBuild") { dependsOn(buildUsque) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
