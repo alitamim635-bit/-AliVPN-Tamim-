@@ -86,11 +86,11 @@ object XrayConfigBuilder {
         val sni = p["sni"] ?: p["host"] ?: s.host
 
         when (security) {
+            // "allowInsecure" is not sent: recent Xray-core versions removed it.
             "tls" -> stream.put(
                 "tlsSettings", JSONObject()
                     .put("serverName", sni)
                     .put("fingerprint", p["fp"] ?: "chrome")
-                    .put("allowInsecure", p["allowInsecure"] == "1" || p["allowInsecure"] == "true")
                     .apply {
                         p["alpn"]?.let { a -> put("alpn", JSONArray(a.split(","))) }
                     }

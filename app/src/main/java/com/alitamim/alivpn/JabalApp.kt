@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.alitamim.alivpn.core.WarpVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,10 +41,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Connects the Jabal VPN screen to the engines.
- * WireGuard (WARP) runs here; Xray opens the existing config screen (HomeScreen).
+ * WireGuard (WARP) and WoW run here; Xray opens the existing config screen (HomeScreen).
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
+    private var job: Job? = null
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -52,25 +54,26 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.XRAY)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.WOW, JabalMode.XRAY)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
-        return s is VpnStatus.Running || s is VpnStatus.Starting
+        return job?.isActive == true || s is VpnStatus.Running || s is VpnStatus.Starting
     }
 
     /** Null if the VPN permission is already granted, otherwise the system dialog intent. */
     fun permissionIntent(): Intent? = VpnService.prepare(getApplication())
 
-    fun toggle() {
+    fun toggle(mode: JabalMode) {
         if (isActive()) {
+            job?.cancel()
             warp.stop()
             _message.value = null
             return
         }
-        viewModelScope.launch {
+        job = viewModelScope.launch {
             _message.value = "در حال اتصال…"
-            warp.start()
+            warp.start(wow = mode == JabalMode.WOW)
                 .onSuccess { _message.value = null }
                 .onFailure { _message.value = it.message ?: "اتصال ناموفق بود" }
         }
@@ -82,11 +85,12 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     val connected by vm.connected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var showXray by remember { mutableStateOf(false) }
+    var pendingMode by remember { mutableStateOf(JabalMode.WIREGUARD) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) vm.toggle()
+        if (result.resultCode == Activity.RESULT_OK) vm.toggle(pendingMode)
     }
 
     if (showXray) {
@@ -108,8 +112,9 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
                     if (mode == JabalMode.XRAY) {
                         showXray = true
                     } else {
+                        pendingMode = mode
                         val intent = if (vm.isActive()) null else vm.permissionIntent()
-                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle()
+                        if (intent != null) permissionLauncher.launch(intent) else vm.toggle(mode)
                     }
                 }
             )
