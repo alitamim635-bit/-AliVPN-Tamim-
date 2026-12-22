@@ -28,6 +28,7 @@ import com.alitamim.alivpn.core.WarpVpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,13 +39,13 @@ import kotlinx.coroutines.launch
 
 /**
  * Connects the Jabal VPN screen to the engines.
- * WireGuard (WARP) and MASQUE (WARP over QUIC) run from here; Xray opens the existing config
- * screen (HomeScreen). The Psiphon page is still in the project but its chip is not enabled.
+ * WireGuard (WARP), WoW and MASQUE run from here; Xray opens the existing config screen.
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
     private val masque = MasqueVpnEngine(app)
     private val xray = XrayVpnEngine(app)
+    private var job: Job? = null
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -53,11 +54,11 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.MASQUE, JabalMode.XRAY)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.WOW, JabalMode.MASQUE, JabalMode.PSIPHON, JabalMode.XRAY)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
-        return s is VpnStatus.Running || s is VpnStatus.Starting
+        return job?.isActive == true || s is VpnStatus.Running || s is VpnStatus.Starting
     }
 
     /** True while a connection attempt is still searching (its messages start with "در حال"). */
@@ -69,17 +70,20 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
     fun toggle(mode: JabalMode) {
         // Also covers "still searching": tapping again cancels it.
         if (isActive() || isSearching()) {
+            job?.cancel()
             warp.stop()
             masque.stop()
             _message.value = null
             return
         }
-        viewModelScope.launch {
+        job = viewModelScope.launch {
             _message.value = "در حال اتصال…"
             val result = if (mode == JabalMode.MASQUE) {
                 masque.start { _message.value = it }
             } else {
-                warp.start { n, total -> _message.value = "در حال امتحان مسیر $n از $total…" }
+                warp.start(wow = mode == JabalMode.WOW) { n, total ->
+                    _message.value = "در حال امتحان مسیر $n از $total…"
+                }
             }
             result
                 .onSuccess { _message.value = null }

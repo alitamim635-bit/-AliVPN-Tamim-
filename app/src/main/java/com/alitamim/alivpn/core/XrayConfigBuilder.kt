@@ -124,7 +124,6 @@ object XrayConfigBuilder {
                     "tlsSettings", JSONObject()
                         .put("serverName", sni)
                         .put("fingerprint", p["fp"] ?: "chrome")
-                        .put("allowInsecure", p["allowInsecure"] == "1" || p["allowInsecure"] == "true")
                         .apply {
                             p["alpn"]?.let { a -> put("alpn", JSONArray(a.split(","))) }
                         }
