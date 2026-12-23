@@ -53,7 +53,13 @@ object VlessParser {
         // No path allowed, so ordinary web addresses are not taken for proxies.
         val m = Regex("^(socks5?|http)://(?:([^@/]+)@)?([^/:@?#]+):(\\d{1,5})/?(?:#(.*))?$")
             .find(raw) ?: return null
-        val (scheme, auth, host, port, name) = m.destructured
+        val (scheme, rawAuth, host, port, name) = m.destructured
+        // Many links carry "user:pass" as one base64 block.
+        val auth = if (rawAuth.isNotEmpty() && !rawAuth.contains(':')) {
+            b64(rawAuth)?.takeIf { it.contains(':') } ?: rawAuth
+        } else {
+            rawAuth
+        }
         val params = mapOf("user" to plusSafeDecode(auth.substringBefore(':')))
         val pass = if (auth.contains(':')) plusSafeDecode(auth.substringAfter(':')) else ""
         val proto = if (scheme == "http") "http" else "socks"
@@ -111,7 +117,7 @@ object VlessParser {
                 val parts = it.split('=', limit = 2)
                 parts[0] to safeDecode(parts[1])
             }
-        val id = if (scheme == "trojan") plusSafeDecode(user) else user
+        val id = plusSafeDecode(user)
         if (id.isEmpty() || host.isEmpty()) return null
         return VlessServer(id, host, port, name, params, raw, scheme)
     }

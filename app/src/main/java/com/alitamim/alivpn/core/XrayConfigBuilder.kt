@@ -163,7 +163,22 @@ object XrayConfigBuilder {
             )
         }
 
+        val path = p["path"] ?: "/"
+        val hostHeader = p["host"] ?: s.host
+        if (network == "tcp" && p["headerType"] == "http") {
+            val request = JSONObject()
+                .put("path", JSONArray().put(path))
+                .put("headers", JSONObject().put("Host", JSONArray().put(hostHeader)))
+            stream.put(
+                "tcpSettings", JSONObject()
+                    .put("header", JSONObject().put("type", "http").put("request", request))
+            )
+        }
+
         when (network) {
+            "httpupgrade" -> stream.put(
+                "httpupgradeSettings", JSONObject().put("path", path).put("host", hostHeader)
+            )
             "ws" -> stream.put(
                 "wsSettings", JSONObject()
                     .put("path", p["path"] ?: "/")
