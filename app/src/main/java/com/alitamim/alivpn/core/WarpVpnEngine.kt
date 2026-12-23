@@ -18,21 +18,15 @@ import java.net.URL
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Jabal VPN "WireGuard / WARP" mode: free WARP account -> Xray WireGuard outbound -> AliVpnService.
+ * Jabal VPN "WireGuard / WARP" and "WoW" modes: free WARP account(s) -> Xray WireGuard -> AliVpnService.
  *
  * "Running" alone does not mean traffic flows (WireGuard is UDP and the default endpoint is often
  * blocked). So after each start we send a real request through the tunnel; if it fails we stop and
- * try the next endpoint IP/port (simple auto-connect). Many Iranian networks block port 2408 but
- * leave some of Cloudflare's other WARP ports open, so we spread attempts over IPs and ports.
+ * try the next endpoint IP/port (simple auto-connect).
  */
 class WarpVpnEngine(private val context: Context) {
 
     private companion object {
-        /** Ports Cloudflare WARP answers on, most likely first. */
-        val TRY_PORTS = listOf(
-            2408, 500, 4500, 854, 1701, 8886, 880, 890,
-            903, 934, 987, 2371, 3138, 5279, 7152, 8742
-        )
         const val START_TIMEOUT_MS = 10_000L
         const val PROBE_TIMEOUT_MS = 5_000
     }
@@ -40,20 +34,28 @@ class WarpVpnEngine(private val context: Context) {
     @Volatile
     private var cancelled = false
 
+    private val prefs = context.getSharedPreferences("warp_endpoint", Context.MODE_PRIVATE)
+
     /** [onProgress] gets (attempt number, total attempts) before each try. */
-    suspend fun start(onProgress: (Int, Int) -> Unit = { _, _ -> }): Result<Unit> {
+    suspend fun start(wow: Boolean = false, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result<Unit> {
         cancelled = false
         val account = WarpRegistrar.getOrRegister(context).getOrElse { return Result.failure(it) }
+        val inner = if (wow) {
+            WarpRegistrar.getOrRegister(context, second = true).getOrElse { return Result.failure(it) }
+        } else {
+            null
+        }
 
-        val ips = WarpConfigBuilder.ENDPOINT_IPS
-        // Same port with a different IP range each time, so one blocked range does not sink everything.
-        val candidates = TRY_PORTS.mapIndexed { i, port -> ips[i % ips.size] to port }
-
-        for ((n, c) in candidates.withIndex()) {
+        val list = candidates()
+        for ((n, c) in list.withIndex()) {
+            val (ip, port) = c
             if (cancelled) return Result.failure(IllegalStateException(""))
-            onProgress(n + 1, candidates.size)
-            val r = tryEndpoint(account, c.first, c.second)
-            if (r.isSuccess) return r
+            onProgress(n + 1, list.size)
+            val r = tryEndpoint(account, inner, ip, port)
+            if (r.isSuccess) {
+                prefs.edit().putString("ip", ip).putInt("port", port).apply()
+                return r
+            }
             stopService()
             delay(600)
         }
@@ -65,8 +67,17 @@ class WarpVpnEngine(private val context: Context) {
         }
     }
 
-    private suspend fun tryEndpoint(a: WarpAccount, ip: String, port: Int): Result<Unit> {
-        val json = WarpConfigBuilder.build(a, port, ip)
+    /** The last endpoint that worked first, then a random mix of all IPs and common ports. */
+    private fun candidates(): List<Pair<String, Int>> {
+        val last = prefs.getString("ip", null)?.let { it to prefs.getInt("port", 2408) }
+        val mixed = WarpConfigBuilder.ENDPOINT_IPS
+            .flatMap { ip -> listOf(2408, 500, 854, 4500).map { ip to it } }
+            .shuffled()
+        return (listOfNotNull(last) + mixed).distinct().take(12)
+    }
+
+    private suspend fun tryEndpoint(a: WarpAccount, inner: WarpAccount?, ip: String, port: Int): Result<Unit> {
+        val json = WarpConfigBuilder.build(a, port, ip, inner)
         VpnController.status.value = VpnStatus.Starting
         val intent = Intent(context, AliVpnService::class.java)
             .setAction(AliVpnService.ACTION_START)
@@ -107,7 +118,12 @@ class WarpVpnEngine(private val context: Context) {
     }
 
     private fun stopService() {
-        context.stopService(Intent(context, AliVpnService::class.java))
+        VpnController.status.value = VpnStatus.Stopped
+        runCatching {
+            context.startService(
+                Intent(context, AliVpnService::class.java).setAction(AliVpnService.ACTION_STOP)
+            )
+        }
     }
 
     /** Called when the user turns the VPN off; also aborts an attempt that is still searching. */

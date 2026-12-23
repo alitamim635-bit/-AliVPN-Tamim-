@@ -14,6 +14,7 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "0.4.0"
+        manifestPlaceholders["appLabel"] = "jabaltamim"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
@@ -21,6 +22,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Separate id and name, so the test build installs next to the old app.
+            applicationIdSuffix = ".next"
+            manifestPlaceholders["appLabel"] = "jabaltamim 2"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

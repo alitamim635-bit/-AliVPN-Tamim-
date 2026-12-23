@@ -12,10 +12,12 @@ import libv2ray.CoreController
 import libv2ray.Libv2ray
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 class AliVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.alitamim.alivpn.START"
+        const val ACTION_STOP = "com.alitamim.alivpn.STOP"
         const val EXTRA_CONFIG = "config"
         /** Another program (the MASQUE core) already listens on the SOCKS port, so do not start Xray. */
         const val EXTRA_SOCKS_ONLY = "socks_only"
@@ -28,6 +30,9 @@ class AliVpnService : VpnService() {
     private var controller: CoreController? = null
     private var tunnelStarted = false
 
+    // One worker thread, so start and stop requests run in the order they arrive.
+    private val worker = Executors.newSingleThreadExecutor()
+
     private val callback = object : CoreCallbackHandler {
         override fun startup(): Long = 0
         override fun shutdown(): Long = 0
@@ -35,13 +40,25 @@ class AliVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            // stopService() alone does not close an established VPN: close the TUN ourselves.
+            worker.execute {
+                stopEngine()
+                // Do not overwrite Starting: a newer attempt may already be waiting.
+                if (VpnController.status.value is VpnStatus.Running) {
+                    VpnController.status.value = VpnStatus.Stopped
+                }
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
         val config = intent?.getStringExtra(EXTRA_CONFIG)
         val socksOnly = intent?.getBooleanExtra(EXTRA_SOCKS_ONLY, false) == true
         if (intent?.action != ACTION_START || (config == null && !socksOnly)) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        Thread { startEngine(config.orEmpty(), socksOnly) }.start()
+        worker.execute { startEngine(config.orEmpty(), socksOnly, startId) }
         return START_NOT_STICKY
     }
 
@@ -53,7 +70,7 @@ class AliVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun startEngine(config: String, socksOnly: Boolean) {
+    private fun startEngine(config: String, socksOnly: Boolean, startId: Int) {
         try {
             stopEngine()
 
@@ -111,7 +128,7 @@ class AliVpnService : VpnService() {
             stopEngine()
             VpnController.status.value =
                 VpnStatus.Failed(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
-            stopSelf()
+            stopSelf(startId)
         }
     }
 
@@ -126,10 +143,12 @@ class AliVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        stopEngine()
         stopSelf()
     }
 
     override fun onDestroy() {
+        worker.shutdown()
         stopEngine()
         if (VpnController.status.value !is VpnStatus.Failed) {
             VpnController.status.value = VpnStatus.Stopped

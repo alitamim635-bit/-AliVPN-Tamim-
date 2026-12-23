@@ -3,7 +3,7 @@ package com.alitamim.alivpn.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / vmess / trojan / shadowsocks outbound). */
+/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / vmess / trojan / shadowsocks / socks / http outbound). */
 object XrayConfigBuilder {
     const val SOCKS_PORT = 10808
 
@@ -12,6 +12,7 @@ object XrayConfigBuilder {
             "ss" -> shadowsocks(s)
             "trojan" -> trojan(s)
             "vmess" -> vmess(s)
+            "socks", "http" -> plainProxy(s)
             else -> vless(s)
         }
 
@@ -50,7 +51,28 @@ object XrayConfigBuilder {
                     .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
                     .put(fragment)
             )
+            .apply { if (s.proto == "socks" || s.proto == "http") dnsOverTcp(this) }
             .toString()
+    }
+
+    private fun plainProxy(s: VlessServer): JSONObject {
+        val server = JSONObject().put("address", s.host).put("port", s.port)
+        val user = s.params["user"].orEmpty()
+        if (user.isNotEmpty()) {
+            server.put("users", JSONArray().put(JSONObject().put("user", user).put("pass", s.uuid)))
+        }
+        return JSONObject()
+            .put("tag", "proxy")
+            .put("protocol", s.proto)
+            .put("settings", JSONObject().put("servers", JSONArray().put(server)))
+    }
+
+    /** Many SOCKS/HTTP proxies carry no UDP, so DNS is asked over TCP through the proxy. */
+    private fun dnsOverTcp(config: JSONObject) {
+        config.put("dns", JSONObject().put("servers", JSONArray().put("tcp://1.1.1.1")))
+        config.getJSONArray("outbounds").put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+        val rule = JSONObject().put("type", "field").put("port", "53").put("outboundTag", "dns-out")
+        config.put("routing", JSONObject().put("rules", JSONArray().put(rule)))
     }
 
     private fun vless(s: VlessServer): JSONObject {
@@ -124,7 +146,6 @@ object XrayConfigBuilder {
                     "tlsSettings", JSONObject()
                         .put("serverName", sni)
                         .put("fingerprint", p["fp"] ?: "chrome")
-                        .put("allowInsecure", p["allowInsecure"] == "1" || p["allowInsecure"] == "true")
                         .apply {
                             p["alpn"]?.let { a -> put("alpn", JSONArray(a.split(","))) }
                         }
@@ -142,7 +163,22 @@ object XrayConfigBuilder {
             )
         }
 
+        val path = p["path"] ?: "/"
+        val hostHeader = p["host"] ?: s.host
+        if (network == "tcp" && p["headerType"] == "http") {
+            val request = JSONObject()
+                .put("path", JSONArray().put(path))
+                .put("headers", JSONObject().put("Host", JSONArray().put(hostHeader)))
+            stream.put(
+                "tcpSettings", JSONObject()
+                    .put("header", JSONObject().put("type", "http").put("request", request))
+            )
+        }
+
         when (network) {
+            "httpupgrade" -> stream.put(
+                "httpupgradeSettings", JSONObject().put("path", path).put("host", hostHeader)
+            )
             "ws" -> stream.put(
                 "wsSettings", JSONObject()
                     .put("path", p["path"] ?: "/")

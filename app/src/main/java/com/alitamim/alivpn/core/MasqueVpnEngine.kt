@@ -213,6 +213,6 @@ class MasqueVpnEngine(private val context: Context) {
     fun stop() {
         cancelled = true
         stopProcess()
-        context.stopService(Intent(context, AliVpnService::class.java))
+        context.startService(Intent(context, AliVpnService::class.java).setAction(AliVpnService.ACTION_STOP))
     }
 }

@@ -5,9 +5,9 @@ import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it holds vless, vmess, trojan and shadowsocks (ss) servers.
- * [uuid] is the VLESS/VMess id, the Trojan password or the Shadowsocks password.
- * For ss the cipher is in params["method"].
+ * One proxy server. Despite the name it holds vless, vmess, trojan, shadowsocks (ss), socks and http servers.
+ * [uuid] is the VLESS/VMess id, the Trojan password, the Shadowsocks password or the SOCKS/HTTP password.
+ * For ss the cipher is in params["method"]; for socks/http the user name is in params["user"].
  */
 data class VlessServer(
     val uuid: String,
@@ -31,11 +31,39 @@ object VlessParser {
                 raw.startsWith("vmess://") -> parseVmess(raw)
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
                 raw.startsWith("ss://") -> parseSs(raw)
-                else -> null
+                else -> parseProxy(raw)
             }
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** socks5://user:pass@host:port, http://host:port or a Telegram t.me/socks link. MTProto is not supported. */
+    private fun parseProxy(raw: String): VlessServer? {
+        val tg = Regex("^(?:https://t\\.me/|tg://)socks\\?(.+)$").find(raw)
+        if (tg != null) {
+            val q = tg.groupValues[1].split('&').filter { it.contains('=') }
+                .associate { it.substringBefore('=') to safeDecode(it.substringAfter('=')) }
+            val host = q["server"].orEmpty()
+            val port = q["port"]?.toIntOrNull() ?: return null
+            if (host.isEmpty()) return null
+            val params = mapOf("user" to q["user"].orEmpty())
+            return VlessServer(q["pass"].orEmpty(), host, port, "", params, raw, "socks")
+        }
+        // No path allowed, so ordinary web addresses are not taken for proxies.
+        val m = Regex("^(socks5?|http)://(?:([^@/]+)@)?([^/:@?#]+):(\\d{1,5})/?(?:#(.*))?$")
+            .find(raw) ?: return null
+        val (scheme, rawAuth, host, port, name) = m.destructured
+        // Many links carry "user:pass" as one base64 block.
+        val auth = if (rawAuth.isNotEmpty() && !rawAuth.contains(':')) {
+            b64(rawAuth)?.takeIf { it.contains(':') } ?: rawAuth
+        } else {
+            rawAuth
+        }
+        val params = mapOf("user" to plusSafeDecode(auth.substringBefore(':')))
+        val pass = if (auth.contains(':')) plusSafeDecode(auth.substringAfter(':')) else ""
+        val proto = if (scheme == "http") "http" else "socks"
+        return VlessServer(pass, host, port.toInt(), safeDecode(name), params, raw, proto)
     }
 
     /** vmess://BASE64(JSON) as written by v2rayN / v2rayNG. */
@@ -89,7 +117,7 @@ object VlessParser {
                 val parts = it.split('=', limit = 2)
                 parts[0] to safeDecode(parts[1])
             }
-        val id = if (scheme == "trojan") plusSafeDecode(user) else user
+        val id = plusSafeDecode(user)
         if (id.isEmpty() || host.isEmpty()) return null
         return VlessServer(id, host, port, name, params, raw, scheme)
     }

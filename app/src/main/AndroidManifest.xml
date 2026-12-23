@@ -8,7 +8,7 @@
     </queries>
     <application
         android:allowBackup="false"
-        android:label="jabaltamim"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
