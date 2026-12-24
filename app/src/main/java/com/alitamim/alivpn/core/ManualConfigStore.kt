@@ -6,7 +6,7 @@ import android.content.Context
 object ManualConfigStore {
     private const val PREFS = "manual_configs"
     private const val KEY = "links"
-    private val TOKEN = Regex("(?i)(?:vless|vmess|trojan|ss)://[^\\s<>'\\u00A0\\uFFFC]+")
+    private val TOKEN = Regex("(?i)(?:vless|vmess|trojan|ss)://.*?(?=(?:vless|vmess|trojan|ss)://|[\\s<>'\\u00A0\\uFFFC]|$)")
 
     data class AddResult(
         val added: List<VlessServer>,
