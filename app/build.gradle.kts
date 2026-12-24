@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.alitamim.alivpn.fast"
+        applicationId = "com.alitamim.alivpn.jabal2"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.6"
+        versionCode = 13
+        versionName = "0.5.7"
         // Build only for modern Android ARM64 phones to avoid bundling
         // three unused native sing-box runtimes in the APK.
         ndk {

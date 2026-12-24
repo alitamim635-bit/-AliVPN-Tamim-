@@ -9,7 +9,7 @@
     <application
         android:name=".AliVpnApplication"
         android:allowBackup="false"
-        android:label="JABAL FAST VPN"
+        android:label="JABAL VPN 2"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service
