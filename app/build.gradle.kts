@@ -12,9 +12,9 @@ android {
         applicationId = "com.alitamim.alivpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.1"
-        manifestPlaceholders["appLabel"] = "ALi VPN"
+        versionCode = 5
+        versionName = "0.5.8"
+        manifestPlaceholders["appLabel"] = "alitamim8 vpn"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
