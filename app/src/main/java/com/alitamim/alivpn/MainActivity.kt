@@ -11,17 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,12 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -80,11 +65,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             var permissionMessage by remember { mutableStateOf("برای اتصال، مجوز VPN اندروید لازم است") }
             var settingsOpen by remember { mutableStateOf(false) }
+            var proxyOpen by remember { mutableStateOf(false) }
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
                 if (result.resultCode == RESULT_OK) beginConnection()
                 else permissionMessage = "مجوز VPN صادر نشد"
+            }
+            fun requestConnection() {
+                val consent = VpnService.prepare(this@MainActivity)
+                if (consent == null) beginConnection() else permissionLauncher.launch(consent)
             }
 
             MaterialTheme {
@@ -96,22 +86,33 @@ class MainActivity : ComponentActivity() {
                         serverCount = serverCount.value,
                         selectedServer = serverLabel.value,
                         openSettings = { settingsOpen = true },
+                        openProxy = { proxyOpen = true },
                         permissionStatus = permissionMessage,
                         isBusy = busy.value,
                         toggleConnection = {
-                            if (status.value == "connected") {
-                                if (VlessFallback.isActive(this@MainActivity)) VlessFallback.stop(this@MainActivity)
-                                else AliSoftEtherConnector.disconnect(this@MainActivity)
-                                status.value = "stopped"
-                                message.value = "درخواست قطع اتصال ارسال شد"
-                            } else {
-                                val consent = VpnService.prepare(this@MainActivity)
-                                if (consent == null) beginConnection()
-                                else permissionLauncher.launch(consent)
-                            }
+                            if (status.value == "connected") disconnectAll() else requestConnection()
                         },
                         refreshServers = { refreshServerList() }
                     )
+                    if (proxyOpen) {
+                        ManualProxyDialog(
+                            initial = ManualProxy.load(this@MainActivity),
+                            onDismiss = { proxyOpen = false },
+                            onConnect = { link ->
+                                proxyOpen = false
+                                ManualProxy.save(this@MainActivity, link)
+                                if (status.value == "connected") {
+                                    disconnectAll()
+                                    message.value = "پروکسی ذخیره شد؛ دکمه اتصال را دوباره بزن"
+                                } else requestConnection()
+                            },
+                            onClear = {
+                                proxyOpen = false
+                                ManualProxy.save(this@MainActivity, "")
+                                message.value = "حالت خودکار فعال شد"
+                            }
+                        )
+                    }
                     if (settingsOpen) {
                         AlertDialog(
                             onDismissRequest = { settingsOpen = false },
@@ -151,6 +152,13 @@ class MainActivity : ComponentActivity() {
         refreshServerList()
     }
 
+    private fun disconnectAll() {
+        if (VlessFallback.isActive(this)) VlessFallback.stop(this)
+        else AliSoftEtherConnector.disconnect(this)
+        status.value = "stopped"
+        message.value = "درخواست قطع اتصال ارسال شد"
+    }
+
     private fun refreshServerList() {
         if (refreshing.value) return
         refreshing.value = true
@@ -184,6 +192,7 @@ class MainActivity : ComponentActivity() {
         val available = candidates.value
         val preferred = available.firstOrNull { it.ip == selectedIp.value }
         val useVlessFirst = !manualPick || preferred == null
+        val manualLink = ManualProxy.load(this)
         worker.execute {
             var success: String? = null
             var failure = "هیچ سروری اتصال کامل را برقرار نکرد"
@@ -220,9 +229,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             runCatching {
-                if (useVlessFirst) tryVless() else trySoftEther()
-                if (success == null) {
-                    if (useVlessFirst) trySoftEther() else tryVless()
+                if (manualLink.isNotBlank()) {
+                    runOnUiThread { message.value = "در حال اتصال با پروکسی دستی…" }
+                    if (ManualProxy.connect(this, manualLink)) success = "پروکسی دستی برای همه برنامه‌ها فعال شد"
+                    else failure = "پروکسی دستی وصل نشد؛ لینک را بررسی یا حذف کن"
+                } else {
+                    if (useVlessFirst) tryVless() else trySoftEther()
+                    if (success == null) {
+                        if (useVlessFirst) trySoftEther() else tryVless()
+                    }
                 }
             }.onFailure { failure = it.message ?: "خطای اتصال" }
             runOnUiThread {
@@ -278,6 +293,7 @@ private fun AliVpnHome(
     serverCount: String,
     selectedServer: String,
     openSettings: () -> Unit,
+    openProxy: () -> Unit,
     permissionStatus: String,
     isBusy: Boolean,
     toggleConnection: () -> Unit,
@@ -343,7 +359,18 @@ private fun AliVpnHome(
                 Text("سرورهای دریافت‌شده: $serverCount", color = Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
                 Text("⚙ تنظیمات و انتخاب سرور", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !isBusy) { openSettings() })
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "⚙ پروکسی دستی",
+                    color = Gold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, Gold, RoundedCornerShape(20.dp))
+                        .clickable(enabled = !isBusy) { openProxy() }
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                )
+                Spacer(Modifier.height(8.dp))
                 Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable { refreshServers() })
                 Spacer(Modifier.height(8.dp))
                 Text("سرور انتخابی: $selectedServer", color = Muted, fontSize = 13.sp)
