@@ -184,14 +184,13 @@ class MainActivity : ComponentActivity() {
                     message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
                 }
                 try {
-                    AliSoftEtherConnector.connect(this, server)
-                    val tunnel = kotlinx.coroutines.runBlocking {
-                        AliSoftEtherConnector.awaitTunnel(38_000L)
+                    val connectedPort = kotlinx.coroutines.runBlocking {
+                        AliSoftEtherConnector.connectToServer(this@MainActivity, server, 38_000L)
                     }
-                    if (!tunnel) {
+                    if (connectedPort == null) {
                         failure = kittoku.mvc.service.SoftEtherVpnService.lastError
-                            ?: "مذاکره SoftEther یا راه‌اندازی تونل ناموفق بود"
-                        AliSoftEtherConnector.disconnect(this)
+                            ?: "روی این سرور هیچ‌یک از پورت‌های استاندارد SoftEther در دسترس نبود یا مذاکره ناموفق شد"
+                        AliSoftEtherConnector.disconnect(this@MainActivity)
                         Thread.sleep(800)
                         continue
                     }
@@ -216,7 +215,7 @@ class MainActivity : ComponentActivity() {
                 if (connected != null) {
                     status.value = "connected"
                     serverLabel.value = "${connected!!.country} • ${connected!!.ip}"
-                    message.value = "اتصال SoftEther برقرار و ترافیک اینترنت آزمایش شد"
+                    message.value = "اتصال SoftEther از پورت $connectedPort برقرار و ترافیک اینترنت آزمایش شد"
                 } else {
                     status.value = "error"
                     message.value = failure
