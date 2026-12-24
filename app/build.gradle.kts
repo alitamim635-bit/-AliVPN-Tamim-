@@ -25,7 +25,7 @@ android {
         debug {
             // Separate id, so this build installs next to the older apps.
             applicationIdSuffix = ".ali"
-            manifestPlaceholders["appLabel"] = "ALi VPN"
+            manifestPlaceholders["appLabel"] = "alitamim8 vpn"
         }
         release {
             isMinifyEnabled = false
