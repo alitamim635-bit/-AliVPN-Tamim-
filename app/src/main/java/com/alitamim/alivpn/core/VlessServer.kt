@@ -1,12 +1,12 @@
 package com.alitamim.alivpn.core
 
 import android.util.Base64
+import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it now holds vless, trojan and shadowsocks (ss) servers.
- * [uuid] is the VLESS id, the Trojan password or the Shadowsocks password.
- * For ss the cipher is in params["method"].
+ * One proxy server. Holds VLESS, VMess, Trojan and Shadowsocks configurations.
+ * [uuid] is the user ID, Trojan password or Shadowsocks password.
  */
 data class VlessServer(
     val uuid: String,
@@ -27,13 +27,46 @@ object VlessParser {
         return try {
             when {
                 raw.startsWith("vless://") -> parseUri(raw, "vless")
+                raw.startsWith("vmess://") -> parseVmess(raw)
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
                 raw.startsWith("ss://") -> parseSs(raw)
                 else -> null
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
+    }
+
+    private fun parseVmess(raw: String): VlessServer? {
+        val encoded = raw.removePrefix("vmess://").substringBefore('#').trim()
+        val jsonText = decodeBase64(encoded) ?: return null
+        val j = JSONObject(jsonText)
+        val id = j.optString("id")
+        val host = j.optString("add").ifBlank { j.optString("address") }
+        val port = j.optString("port").toIntOrNull() ?: return null
+        if (id.isBlank() || host.isBlank() || port !in 1..65535) return null
+
+        val params = linkedMapOf<String, String>()
+        fun put(key: String, vararg aliases: String) {
+            for (alias in aliases) {
+                val value = j.optString(alias)
+                if (value.isNotBlank() && value != "null") {
+                    params[key] = value
+                    return
+                }
+            }
+        }
+        put("alterId", "aid")
+        put("cipher", "scy", "security")
+        put("type", "net")
+        put("host", "host")
+        put("path", "path")
+        put("tls", "tls")
+        put("sni", "sni")
+        put("fp", "fp")
+        put("serviceName", "serviceName")
+        val name = j.optString("ps")
+        return VlessServer(id, host, port, name, params, raw, "vmess")
     }
 
     private fun parseUri(raw: String, scheme: String): VlessServer? {
@@ -52,6 +85,7 @@ object VlessParser {
         if (colon < 0) return null
         val host = hostPort.substring(0, colon).trim('[', ']')
         val port = hostPort.substring(colon + 1).trimEnd('/').toInt()
+        if (port !in 1..65535) return null
         val params = query.split('&')
             .filter { it.contains('=') }
             .associate {
@@ -63,18 +97,15 @@ object VlessParser {
         return VlessServer(id, host, port, name, params, raw, scheme)
     }
 
-    /** ss://BASE64(method:password)@host:port, ss://method:password@host:port or the old all-base64 form. */
+    /** ss://BASE64(method:password)@host:port, SIP002 or legacy whole-link base64. */
     private fun parseSs(raw: String): VlessServer? {
         var body = raw.removePrefix("ss://")
         val fragIdx = body.indexOf('#')
         val name = if (fragIdx >= 0) safeDecode(body.substring(fragIdx + 1)) else ""
         if (fragIdx >= 0) body = body.substring(0, fragIdx)
-        var query = ""
         val qIdx = body.indexOf('?')
-        if (qIdx >= 0) {
-            query = body.substring(qIdx + 1)
-            body = body.substring(0, qIdx)
-        }
+        val query = if (qIdx >= 0) body.substring(qIdx + 1) else ""
+        if (qIdx >= 0) body = body.substring(0, qIdx)
         if (query.contains("plugin")) return null
         body = body.trimEnd('/')
 
@@ -83,10 +114,10 @@ object VlessParser {
         val at = body.lastIndexOf('@')
         if (at >= 0) {
             val u = body.substring(0, at)
-            userInfo = if (u.contains(':')) plusSafeDecode(u) else (b64(u) ?: return null)
+            userInfo = if (u.contains(':')) plusSafeDecode(u) else (decodeBase64(u) ?: return null)
             hostPort = body.substring(at + 1)
         } else {
-            val decoded = b64(body) ?: return null
+            val decoded = decodeBase64(body) ?: return null
             val a = decoded.lastIndexOf('@')
             if (a < 0) return null
             userInfo = decoded.substring(0, a)
@@ -100,22 +131,21 @@ object VlessParser {
         if (colon < 0) return null
         val host = hostPort.substring(0, colon).trim('[', ']')
         val port = hostPort.substring(colon + 1).toInt()
-        if (password.isEmpty() || host.isEmpty()) return null
+        if (port !in 1..65535 || password.isEmpty() || host.isEmpty()) return null
         return VlessServer(password, host, port, name, mapOf("method" to method), raw, "ss")
     }
 
     private fun safeDecode(s: String): String =
-        try { URLDecoder.decode(s, "UTF-8") } catch (e: Exception) { s }
+        try { URLDecoder.decode(s, "UTF-8") } catch (_: Exception) { s }
 
-    /** Percent-decoding that keeps '+' (base64 passwords contain it). */
     private fun plusSafeDecode(s: String): String =
-        try { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") } catch (e: Exception) { s }
+        try { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { s }
 
-    private fun b64(s: String): String? = try {
-        var t = s.replace('-', '+').replace('_', '/').trimEnd('=')
+    private fun decodeBase64(value: String): String? = try {
+        var t = value.replace('-', '+').replace('_', '/').filterNot { it.isWhitespace() }
         while (t.length % 4 != 0) t += "="
         String(Base64.decode(t, Base64.DEFAULT), Charsets.UTF_8)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
     }
 }
