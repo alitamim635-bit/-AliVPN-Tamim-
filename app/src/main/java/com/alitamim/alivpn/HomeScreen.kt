@@ -150,7 +150,8 @@ private fun PhotoBackdrop() {
 
 @Composable
 fun HomeScreen(vm: HomeViewModel = viewModel()) {
-    val ui by vm.ui.collectAsStateWithLifecycle()\n    val warpMode by vm.warpMode.collectAsStateWithLifecycle()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val warpMode by vm.warpMode.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val busy = ui.phase == Phase.Searching || ui.phase == Phase.Connecting
     val connected = ui.phase == Phase.Connected
@@ -313,10 +314,10 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                ModeChip("Xray", selected = true, enabled = true, modifier = Modifier.weight(1f))
-                ModeChip("سایفون", selected = false, enabled = false, modifier = Modifier.weight(1f))
-                ModeChip("تور", selected = false, enabled = false, modifier = Modifier.weight(1f))
-                ModeChip("وارپ", selected = false, enabled = false, modifier = Modifier.weight(1f))
+                ModeChip("Xray", selected = !warpMode, enabled = true, modifier = Modifier.weight(1f)) { vm.selectWarpMode(false) }
+                ModeChip("سایفون", selected = false, enabled = false, modifier = Modifier.weight(1f)) {}
+                ModeChip("تور", selected = false, enabled = false, modifier = Modifier.weight(1f)) {}
+                ModeChip("وارپ", selected = warpMode, enabled = true, modifier = Modifier.weight(1f)) { vm.selectWarpMode(true) }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -436,6 +437,7 @@ private fun ModeChip(title: String, selected: Boolean, enabled: Boolean, modifie
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) Green.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
