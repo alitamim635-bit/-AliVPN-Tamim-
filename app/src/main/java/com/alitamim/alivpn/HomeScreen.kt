@@ -81,7 +81,7 @@ private val Muted = Color(0xFF8FA3B5)
 private val Violet = Color(0xFF8E7CF3)
 private val Gold = Color(0xFFE0A84B)
 private val Cyan = Color(0xFF2EC4D6)
-private const val APP_NAME = "Aligharib 65"
+private const val APP_NAME = "alitamim8 vpn"
 private const val CHANNEL_1_URL = "https://t.me/ConfigYab_FREE"
 private const val CHANNEL_2_URL = "https://t.me/prrofile_purple"
 
@@ -150,7 +150,7 @@ private fun PhotoBackdrop() {
 
 @Composable
 fun HomeScreen(vm: HomeViewModel = viewModel()) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
+    val ui by vm.ui.collectAsStateWithLifecycle()\n    val warpMode by vm.warpMode.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val busy = ui.phase == Phase.Searching || ui.phase == Phase.Connecting
     val connected = ui.phase == Phase.Connected
@@ -431,7 +431,7 @@ private fun StatCard(label: String, value: String, accent: Color, modifier: Modi
 }
 
 @Composable
-private fun ModeChip(title: String, selected: Boolean, enabled: Boolean, modifier: Modifier) {
+private fun ModeChip(title: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
