@@ -13,6 +13,7 @@ import com.alitamim.alivpn.core.VpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -134,7 +135,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
                 if (manual.isNotEmpty()) log("${manual.size} کانفیگ دستی در ابتدای فهرست", LogKind.Ok)
                 log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
-                val servers = ConfigRepository.fetch()
+                val servers = try {
+                    ConfigRepository.fetch()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    log("خطا در دریافت فهرست؛ کانفیگ‌های ذخیره‌شده بررسی می‌شوند", LogKind.Warn)
+                    emptyList()
+                }
                 if (servers.isEmpty() && manual.isEmpty()) {
                     fail("کانفیگی دریافت نشد؛ اینترنت را بررسی کنید")
                     return@launch
@@ -144,7 +152,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     val vless = servers.count { it.proto == "vless" }
                     val trojan = servers.count { it.proto == "trojan" }
                     val ss = servers.count { it.proto == "ss" }
-                    log("${servers.size} کانفیگ دریافت شد (VLESS $vless • Trojan $trojan • SS $ss)", LogKind.Ok)
+                    val vmess = servers.count { it.proto == "vmess" }
+                    log("${servers.size} کانفیگ دریافت شد (VLESS $vless • VMess $vmess • Trojan $trojan • SS $ss)", LogKind.Ok)
                     log("تست سرعت روی ۲۰ سرور (موج‌به‌موج)...", LogKind.Info)
                     auto = ServerTester.rank(servers) { done, total, alive ->
                         log("تست $done از $total • سالم: $alive", LogKind.Info)
