@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
         message.value = "در حال آزمایش و اتصال به سرورهای SoftEther…"
         worker.execute {
             var connected: VpnGateServer? = null
+            var connectedPort: Int? = null
             var failure = "هیچ سروری اتصال کامل را برقرار نکرد"
             val available = candidates.value
             val preferred = available.firstOrNull { it.ip == selectedIp.value }
@@ -184,10 +185,10 @@ class MainActivity : ComponentActivity() {
                     message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
                 }
                 try {
-                    val connectedPort = kotlinx.coroutines.runBlocking {
+                    val attemptedPort = kotlinx.coroutines.runBlocking {
                         AliSoftEtherConnector.connectToServer(this@MainActivity, server, 38_000L)
                     }
-                    if (connectedPort == null) {
+                    if (attemptedPort == null) {
                         failure = kittoku.mvc.service.SoftEtherVpnService.lastError
                             ?: "روی این سرور هیچ‌یک از پورت‌های استاندارد SoftEther در دسترس نبود یا مذاکره ناموفق شد"
                         AliSoftEtherConnector.disconnect(this@MainActivity)
@@ -199,6 +200,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (internet) {
                         connected = server
+                        connectedPort = attemptedPort
                         break
                     }
                     failure = "تونل ساخته شد اما آزمایش ترافیک اینترنت موفق نبود"
