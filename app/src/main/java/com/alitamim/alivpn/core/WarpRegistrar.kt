@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,7 +26,7 @@ data class WarpAccount(
 /**
  * Registers a free WARP account once (same flow as the open-source wgcf tool) and keeps it
  * in SharedPreferences. The registration call needs internet access to api.cloudflareclient.com;
- * if that host is blocked, register while connected through another working mode.
+ * if that host is blocked, pass the SOCKS proxy of a running config.
  * WoW mode needs a second account, stored separately.
  */
 object WarpRegistrar {
@@ -58,15 +59,19 @@ object WarpRegistrar {
             .apply()
     }
 
-    suspend fun getOrRegister(context: Context, second: Boolean = false): Result<WarpAccount> =
+    suspend fun getOrRegister(
+        context: Context,
+        second: Boolean = false,
+        proxy: Proxy = Proxy.NO_PROXY
+    ): Result<WarpAccount> =
         withContext(Dispatchers.IO) {
             val name = if (second) PREFS_SECOND else PREFS
             val saved = load(context, name)
             if (saved != null) return@withContext Result.success(saved)
-            runCatching { register().also { save(context, name, it) } }
+            runCatching { register(proxy).also { save(context, name, it) } }
         }
 
-    private fun register(): WarpAccount {
+    private fun register(proxy: Proxy): WarpAccount {
         val priv = X25519.generatePrivateKey()
         val pub = X25519.publicFromPrivate(priv)
         val privB64 = Base64.encodeToString(priv, Base64.NO_WRAP)
@@ -83,7 +88,7 @@ object WarpRegistrar {
             .put("model", "PC")
             .put("locale", "en_US")
 
-        val conn = (URL(API).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(API).openConnection(proxy) as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 15_000

@@ -8,6 +8,11 @@ object ManualConfigStore {
     private const val KEY = "links"
     private val TOKEN = Regex("(?:vless|vmess|trojan|ss)://[^\\s]+")
 
+    /** Configs shipped with the app; they are listed after the user's own ones. */
+    private val BUILT_IN = listOf(
+        "vless://eaf8abff-0fbf-4b64-8d8f-18c1757c75df@188.130.209.185:443?type=tcp&security=reality&flow=xtls-rprx-vision&pbk=vrtWpW_N3rBs9WEoV1Yz4uOYsci3Kpe7HitaYr4oQGc&fp=firefox&sni=images.mycdn-io.ru&sid=fbe42a5d4788bacc#%40isubvpn"
+    )
+
     data class AddResult(
         val added: List<VlessServer>,
         val duplicates: Int,
@@ -16,7 +21,7 @@ object ManualConfigStore {
     )
 
     fun load(context: Context): List<VlessServer> =
-        rawLinks(context).mapNotNull { VlessParser.parse(it) }
+        (rawLinks(context) + BUILT_IN).mapNotNull { VlessParser.parse(it) }.distinctBy { it.key }
 
     /** Adds every valid link found in [text] (one or many, any separator). */
     fun add(context: Context, text: String): AddResult {
