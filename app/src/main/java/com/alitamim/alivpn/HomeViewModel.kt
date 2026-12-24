@@ -11,6 +11,7 @@ import com.alitamim.alivpn.core.ServerTester
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
+import com.alitamim.alivpn.core.WarpVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
 import kotlinx.coroutines.CancellationException
@@ -45,6 +46,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val engine: VpnEngine = XrayVpnEngine(app)
+    private val warpEngine = WarpVpnEngine(app)
+    private val _warpMode = MutableStateFlow(false)
+    val warpMode: StateFlow<Boolean> = _warpMode.asStateFlow()
+
+    fun selectWarpMode(enabled: Boolean) {
+        if (_ui.value.phase == Phase.Connected || _ui.value.phase == Phase.Connecting || _ui.value.phase == Phase.Searching) return
+        _warpMode.value = enabled
+        _ui.update { it.copy(canSwitch = !enabled && ranked.size > 1) }
+    }
     private val _ui = MutableStateFlow(HomeUiState())
     val ui: StateFlow<HomeUiState> = _ui.asStateFlow()
 
