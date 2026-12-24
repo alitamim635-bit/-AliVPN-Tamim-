@@ -11,8 +11,10 @@ import com.alitamim.alivpn.core.ServerTester
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
+import com.alitamim.alivpn.core.WarpVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -44,11 +46,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val engine: VpnEngine = XrayVpnEngine(app)
+    private val warpEngine = WarpVpnEngine(app)
+    private val _warpMode = MutableStateFlow(false)
+    val warpMode: StateFlow<Boolean> = _warpMode.asStateFlow()
+
+
     private val _ui = MutableStateFlow(HomeUiState())
     val ui: StateFlow<HomeUiState> = _ui.asStateFlow()
 
+    fun selectWarpMode(enabled: Boolean) {
+        if (_ui.value.phase == Phase.Connected || _ui.value.phase == Phase.Connecting || _ui.value.phase == Phase.Searching) return
+        _warpMode.value = enabled
+        _ui.update { it.copy(canSwitch = !enabled && ranked.size > 1) }
+    }
+
     private val _manualCount = MutableStateFlow(ManualConfigStore.load(app).size)
-    /** How many hand-pasted configs are saved. */
     val manualCount: StateFlow<Int> = _manualCount.asStateFlow()
 
     private var ranked: List<Pair<VlessServer, Int>> = emptyList()
@@ -56,10 +68,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
 
     init {
-        // If the VPN dies by itself (revoked, killed), reflect it in the UI.
         viewModelScope.launch {
-            VpnController.status.collect { st ->
-                if (st is VpnStatus.Stopped && _ui.value.phase == Phase.Connected) {
+            VpnController.status.collect { status ->
+                if (status is VpnStatus.Stopped && _ui.value.phase == Phase.Connected) {
                     _ui.update { it.copy(phase = Phase.Idle, title = "قطع است") }
                     log("اتصال VPN قطع شد", LogKind.Warn)
                 }
@@ -67,26 +78,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Saves configs pasted by the user and returns a short message for a toast. */
     fun addManual(text: String): String {
-        val r = ManualConfigStore.add(getApplication(), text)
+        val result = ManualConfigStore.add(getApplication(), text)
         _manualCount.value = ManualConfigStore.load(getApplication()).size
-        if (r.added.isNotEmpty()) {
-            // Put them first in the current list so "next server" and the next connect use them.
+        if (result.added.isNotEmpty()) {
             if (ranked.isNotEmpty()) {
-                ranked = r.added.map { it to 0 } +
-                    ranked.filter { p -> r.added.none { it.key == p.first.key } }
+                ranked = result.added.map { it to 0 } +
+                    ranked.filter { existing -> result.added.none { it.key == existing.first.key } }
                 if (_ui.value.phase != Phase.Connected) index = 0
                 _ui.update { it.copy(canSwitch = ranked.size > 1) }
             }
-            log("${r.added.size} کانفیگ دستی اضافه شد", LogKind.Ok)
+            log("${result.added.size} کانفیگ دستی اضافه شد", LogKind.Ok)
         }
-        val parts = ArrayList<String>()
-        if (r.added.isNotEmpty()) parts.add("${r.added.size} کانفیگ ذخیره شد")
-        if (r.duplicates > 0) parts.add("${r.duplicates} تکراری")
-        if (r.vmess > 0) parts.add("${r.vmess} لینک vmess پشتیبانی نمی‌شود")
-        if (r.invalid > 0) parts.add("${r.invalid} لینک نامعتبر")
-        return if (parts.isEmpty()) "لینک معتبر پیدا نشد" else parts.joinToString(" • ")
+        val messages = ArrayList<String>()
+        if (result.added.isNotEmpty()) messages.add("${result.added.size} کانفیگ ذخیره شد")
+        if (result.duplicates > 0) messages.add("${result.duplicates} تکراری")
+        if (result.vmess > 0) messages.add("${result.vmess} لینک vmess پشتیبانی نمی‌شود")
+        if (result.invalid > 0) messages.add("${result.invalid} لینک نامعتبر")
+        return if (messages.isEmpty()) "لینک معتبر پیدا نشد" else messages.joinToString(" • ")
     }
 
     fun toggle() {
@@ -121,6 +130,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun disconnect() {
         job?.cancel()
         engine.stop()
+        warpEngine.stop()
         _ui.update { it.copy(phase = Phase.Idle, title = "قطع است") }
         log("اتصال قطع شد", LogKind.Info)
     }
@@ -128,31 +138,72 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun launchConnect() {
         job?.cancel()
         job = viewModelScope.launch {
+            if (_warpMode.value) {
+                engine.stop()
+                _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال به WARP...") }
+                log("راه‌اندازی تونل Cloudflare WARP...", LogKind.Info)
+                val result = try {
+                    warpEngine.start()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                if (result.isSuccess) {
+                    _ui.update { it.copy(phase = Phase.Connected, title = "متصل • Cloudflare WARP", canSwitch = false) }
+                    log("تونل WARP برقرار شد", LogKind.Ok)
+                } else {
+                    fail(result.exceptionOrNull()?.message ?: "اتصال WARP ناموفق بود")
+                }
+                return@launch
+            }
+            warpEngine.stop()
             engine.stop()
             if (ranked.isEmpty()) {
                 val manual = ManualConfigStore.load(getApplication())
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
                 if (manual.isNotEmpty()) log("${manual.size} کانفیگ دستی در ابتدای فهرست", LogKind.Ok)
                 log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
-                val servers = ConfigRepository.fetch()
+
+                val servers = try {
+                    ConfigRepository.fetch()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    log("خطا در دریافت فهرست؛ کانفیگ‌های ذخیره‌شده بررسی می‌شوند", LogKind.Warn)
+                    emptyList()
+                }
+
                 if (servers.isEmpty() && manual.isEmpty()) {
-                    fail("کانفیگی دریافت نشد؛ اینترنت را بررسی کنید")
+                    fail("کانفیگی دریافت نشد؛ اینترنت یا دسترسی تلگرام را بررسی کنید")
                     return@launch
                 }
-                var auto: List<Pair<VlessServer, Int>> = emptyList()
+
+                var automatic: List<Pair<VlessServer, Int>> = emptyList()
                 if (servers.isNotEmpty()) {
                     val vless = servers.count { it.proto == "vless" }
+                    val vmess = servers.count { it.proto == "vmess" }
                     val trojan = servers.count { it.proto == "trojan" }
-                    val ss = servers.count { it.proto == "ss" }
-                    log("${servers.size} کانفیگ دریافت شد (VLESS $vless • Trojan $trojan • SS $ss)", LogKind.Ok)
+                    val shadowsocks = servers.count { it.proto == "ss" }
+                    log(
+                        "${servers.size} کانفیگ دریافت شد (VLESS $vless • VMess $vmess • Trojan $trojan • SS $shadowsocks)",
+                        LogKind.Ok
+                    )
                     log("تست سرعت روی ۲۰ سرور (موج‌به‌موج)...", LogKind.Info)
-                    auto = ServerTester.rank(servers) { done, total, alive ->
-                        log("تست $done از $total • سالم: $alive", LogKind.Info)
+                    automatic = try {
+                        ServerTester.rank(servers) { done, total, alive ->
+                            log("تست $done از $total • سالم: $alive", LogKind.Info)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        log("تست خودکار سرورها کامل نشد؛ کانفیگ‌های دستی حفظ شدند", LogKind.Warn)
+                        emptyList()
                     }
                 }
-                // Manual configs go first (ping 0 = not tested), then the tested automatic ones.
+
                 ranked = manual.map { it to 0 } +
-                    auto.filter { a -> manual.none { it.key == a.first.key } }
+                    automatic.filter { candidate -> manual.none { it.key == candidate.first.key } }
                 if (ranked.isEmpty()) {
                     fail("هیچ سرور سالمی پیدا نشد")
                     return@launch
@@ -167,15 +218,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val pingText = if (ping == 0) "کانفیگ دستی" else "پینگ ${ping}ms"
                 log("راه‌اندازی تونل روی ${server.label} ($pingText)", LogKind.Warn)
 
-                val started = engine.start(server)
+                val started = try {
+                    engine.start(server)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
                 if (started.isSuccess) {
                     val real = ServerTester.probeViaProxy(CONNECTIVITY_URL)
                     if (real != null) {
                         _ui.update { it.copy(phase = Phase.Connected, title = "متصل • ${server.label} (${real}ms)") }
                         log("متصل و تایید شد: ${server.label} • پینگ واقعی ${real}ms", LogKind.Ok)
-                        val ig = async { ServerTester.probeViaProxy(INSTAGRAM_URL) }
-                        val tw = async { ServerTester.probeViaProxy(TWITTER_URL) }
-                        log("تست مسیر زنده: اینستاگرام ${fmt(ig.await())} • توییتر ${fmt(tw.await())}", LogKind.Ok)
+                        val instagram = async { ServerTester.probeViaProxy(INSTAGRAM_URL) }
+                        val twitter = async { ServerTester.probeViaProxy(TWITTER_URL) }
+                        log("تست مسیر زنده: اینستاگرام ${fmt(instagram.await())} • توییتر ${fmt(twitter.await())}", LogKind.Ok)
                         return@launch
                     }
                     log("اینترنت از این سرور عبور نکرد؛ سرور بعدی...", LogKind.Warn)
@@ -193,12 +250,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fmt(ms: Int?): String = if (ms == null) "✗" else "✓ ${ms}ms"
 
-    private fun fail(msg: String) {
+    private fun fail(message: String) {
         _ui.update { it.copy(phase = Phase.Failed, title = "ناموفق") }
-        log(msg, LogKind.Error)
+        log(message, LogKind.Error)
     }
 
-    private fun log(text: String, kind: LogKind) {
-        _ui.update { it.copy(logs = (it.logs + LogLine(text, kind)).takeLast(60)) }
+    private fun log(message: String, kind: LogKind) {
+        _ui.update { it.copy(logs = (it.logs + LogLine(message, kind)).takeLast(60)) }
     }
 }

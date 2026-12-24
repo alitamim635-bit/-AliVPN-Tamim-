@@ -1,12 +1,12 @@
 package com.alitamim.alivpn.core
 
 import android.util.Base64
+import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it now holds vless, trojan and shadowsocks (ss) servers.
- * [uuid] is the VLESS id, the Trojan password or the Shadowsocks password.
- * For ss the cipher is in params["method"].
+ * One proxy server. Supports VLESS, VMess, Trojan and Shadowsocks.
+ * [uuid] is the user ID, Trojan password or Shadowsocks password.
  */
 data class VlessServer(
     val uuid: String,
@@ -23,10 +23,11 @@ data class VlessServer(
 
 object VlessParser {
     fun parse(line: String): VlessServer? {
-        val raw = line.trim()
+        val raw = line.trim().trimEnd(',', ';', '"', '\'')
         return try {
             when {
                 raw.startsWith("vless://") -> parseUri(raw, "vless")
+                raw.startsWith("vmess://") -> parseVmess(raw)
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
                 raw.startsWith("ss://") -> parseSs(raw)
                 else -> null
@@ -34,6 +35,42 @@ object VlessParser {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** Standard VMess share link: vmess://BASE64(JSON). */
+    private fun parseVmess(raw: String): VlessServer? {
+        val encoded = raw.removePrefix("vmess://").substringBefore('#').trim()
+        val jsonText = decodeBase64(encoded) ?: return null
+        val json = JSONObject(jsonText)
+        val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val host = json.optString("add").takeIf { it.isNotBlank() } ?: return null
+        val port = json.optString("port").toIntOrNull() ?: return null
+        if (port !in 1..65535) return null
+
+        val network = json.optString("net", "tcp").ifBlank { "tcp" }.lowercase()
+        val tls = json.optString("tls").equals("tls", ignoreCase = true)
+        val params = linkedMapOf(
+            "type" to network,
+            "security" to if (tls) "tls" else "none",
+            "alterId" to json.optString("aid", "0").ifBlank { "0" },
+            "cipher" to json.optString("scy", "auto").ifBlank { "auto" },
+            "host" to json.optString("host"),
+            "path" to json.optString("path"),
+            "headerType" to json.optString("type"),
+            "sni" to json.optString("sni"),
+            "fp" to json.optString("fp")
+        ).filterValues { it.isNotBlank() }.toMutableMap()
+
+        json.optString("alpn").takeIf { it.isNotBlank() }?.let { params["alpn"] = it }
+        return VlessServer(
+            uuid = id,
+            host = host,
+            port = port,
+            name = json.optString("ps", "VMess • $host"),
+            params = params,
+            raw = raw,
+            proto = "vmess"
+        )
     }
 
     private fun parseUri(raw: String, scheme: String): VlessServer? {
@@ -52,6 +89,7 @@ object VlessParser {
         if (colon < 0) return null
         val host = hostPort.substring(0, colon).trim('[', ']')
         val port = hostPort.substring(colon + 1).trimEnd('/').toInt()
+        if (port !in 1..65535) return null
         val params = query.split('&')
             .filter { it.contains('=') }
             .associate {
@@ -63,7 +101,7 @@ object VlessParser {
         return VlessServer(id, host, port, name, params, raw, scheme)
     }
 
-    /** ss://BASE64(method:password)@host:port, ss://method:password@host:port or the old all-base64 form. */
+    /** ss://BASE64(method:password)@host:port, SIP002 and legacy all-base64 form. */
     private fun parseSs(raw: String): VlessServer? {
         var body = raw.removePrefix("ss://")
         val fragIdx = body.indexOf('#')
@@ -100,7 +138,7 @@ object VlessParser {
         if (colon < 0) return null
         val host = hostPort.substring(0, colon).trim('[', ']')
         val port = hostPort.substring(colon + 1).toInt()
-        if (password.isEmpty() || host.isEmpty()) return null
+        if (port !in 1..65535 || password.isEmpty() || host.isEmpty()) return null
         return VlessServer(password, host, port, name, mapOf("method" to method), raw, "ss")
     }
 
@@ -111,11 +149,14 @@ object VlessParser {
     private fun plusSafeDecode(s: String): String =
         try { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") } catch (e: Exception) { s }
 
-    private fun b64(s: String): String? = try {
-        var t = s.replace('-', '+').replace('_', '/').trimEnd('=')
-        while (t.length % 4 != 0) t += "="
-        String(Base64.decode(t, Base64.DEFAULT), Charsets.UTF_8)
+    private fun decodeBase64(value: String): String? = try {
+        val normalized = value.replace('-', '+').replace('_', '/').trimEnd('=')
+        var padded = normalized
+        while (padded.length % 4 != 0) padded += "="
+        String(Base64.decode(padded, Base64.DEFAULT), Charsets.UTF_8)
     } catch (e: Exception) {
         null
     }
+
+    private fun b64(s: String): String? = decodeBase64(s)
 }

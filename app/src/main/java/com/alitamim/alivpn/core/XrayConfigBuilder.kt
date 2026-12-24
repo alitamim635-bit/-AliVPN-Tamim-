@@ -3,12 +3,13 @@ package com.alitamim.alivpn.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / trojan / shadowsocks outbound). */
+/** Builds an Xray-core JSON config for the supported proxy protocols. */
 object XrayConfigBuilder {
     const val SOCKS_PORT = 10808
 
     fun build(s: VlessServer): String {
         val outbound = when (s.proto) {
+            "vmess" -> vmess(s)
             "ss" -> shadowsocks(s)
             "trojan" -> trojan(s)
             else -> vless(s)
@@ -35,6 +36,23 @@ object XrayConfigBuilder {
                     .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
             )
             .toString()
+    }
+
+    private fun vmess(s: VlessServer): JSONObject {
+        val p = s.params
+        val user = JSONObject()
+            .put("id", s.uuid)
+            .put("alterId", p["alterId"]?.toIntOrNull() ?: 0)
+            .put("security", p["cipher"] ?: "auto")
+        val vnext = JSONObject()
+            .put("address", s.host)
+            .put("port", s.port)
+            .put("users", JSONArray().put(user))
+        return JSONObject()
+            .put("tag", "proxy")
+            .put("protocol", "vmess")
+            .put("settings", JSONObject().put("vnext", JSONArray().put(vnext)))
+            .put("streamSettings", stream(s, "none"))
     }
 
     private fun vless(s: VlessServer): JSONObject {
@@ -86,13 +104,12 @@ object XrayConfigBuilder {
         val sni = p["sni"] ?: p["host"] ?: s.host
 
         when (security) {
-            // "allowInsecure" is not sent: recent Xray-core versions removed it.
             "tls" -> stream.put(
                 "tlsSettings", JSONObject()
                     .put("serverName", sni)
                     .put("fingerprint", p["fp"] ?: "chrome")
                     .apply {
-                        p["alpn"]?.let { a -> put("alpn", JSONArray(a.split(","))) }
+                        p["alpn"]?.let { value -> put("alpn", JSONArray(value.split(","))) }
                     }
             )
             "reality" -> stream.put(
@@ -112,7 +129,7 @@ object XrayConfigBuilder {
                     .put("headers", JSONObject().put("Host", p["host"] ?: s.host))
             )
             "grpc" -> stream.put(
-                "grpcSettings", JSONObject().put("serviceName", p["serviceName"] ?: "")
+                "grpcSettings", JSONObject().put("serviceName", p["serviceName"] ?: p["path"] ?: "")
             )
         }
         return stream

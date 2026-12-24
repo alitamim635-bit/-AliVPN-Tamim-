@@ -81,7 +81,7 @@ private val Muted = Color(0xFF8FA3B5)
 private val Violet = Color(0xFF8E7CF3)
 private val Gold = Color(0xFFE0A84B)
 private val Cyan = Color(0xFF2EC4D6)
-private const val APP_NAME = "Aligharib 65"
+private const val APP_NAME = "alitamim8 vpn"
 private const val CHANNEL_1_URL = "https://t.me/ConfigYab_FREE"
 private const val CHANNEL_2_URL = "https://t.me/prrofile_purple"
 
@@ -151,6 +151,7 @@ private fun PhotoBackdrop() {
 @Composable
 fun HomeScreen(vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val warpMode by vm.warpMode.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val busy = ui.phase == Phase.Searching || ui.phase == Phase.Connecting
     val connected = ui.phase == Phase.Connected
@@ -313,10 +314,10 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                ModeChip("Xray", selected = true, enabled = true, modifier = Modifier.weight(1f))
-                ModeChip("سایفون", selected = false, enabled = false, modifier = Modifier.weight(1f))
-                ModeChip("تور", selected = false, enabled = false, modifier = Modifier.weight(1f))
-                ModeChip("وارپ", selected = false, enabled = false, modifier = Modifier.weight(1f))
+                ModeChip("Xray", selected = !warpMode, enabled = true, modifier = Modifier.weight(1f)) { vm.selectWarpMode(false) }
+                ModeChip("سایفون", selected = false, enabled = false, modifier = Modifier.weight(1f)) {}
+                ModeChip("تور", selected = false, enabled = false, modifier = Modifier.weight(1f)) {}
+                ModeChip("وارپ", selected = warpMode, enabled = true, modifier = Modifier.weight(1f)) { vm.selectWarpMode(true) }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -431,11 +432,12 @@ private fun StatCard(label: String, value: String, accent: Color, modifier: Modi
 }
 
 @Composable
-private fun ModeChip(title: String, selected: Boolean, enabled: Boolean, modifier: Modifier) {
+private fun ModeChip(title: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) Green.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
