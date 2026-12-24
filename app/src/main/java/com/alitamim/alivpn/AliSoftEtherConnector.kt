@@ -53,6 +53,9 @@ object AliSoftEtherConnector {
         server: VpnGateServer,
         timeoutPerPortMs: Long = 38_000L
     ): Int? {
+        SoftEtherVpnService.isConnected = false
+        SoftEtherVpnService.lastError = null
+        SoftEtherVpnService.isStopping = false
         val ports = withContext(Dispatchers.IO) {
             listOf(443, 992, 5555).filter { port ->
                 runCatching {
