@@ -50,13 +50,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _warpMode = MutableStateFlow(false)
     val warpMode: StateFlow<Boolean> = _warpMode.asStateFlow()
 
+
+    private val _ui = MutableStateFlow(HomeUiState())
+    val ui: StateFlow<HomeUiState> = _ui.asStateFlow()
+
     fun selectWarpMode(enabled: Boolean) {
         if (_ui.value.phase == Phase.Connected || _ui.value.phase == Phase.Connecting || _ui.value.phase == Phase.Searching) return
         _warpMode.value = enabled
         _ui.update { it.copy(canSwitch = !enabled && ranked.size > 1) }
     }
-    private val _ui = MutableStateFlow(HomeUiState())
-    val ui: StateFlow<HomeUiState> = _ui.asStateFlow()
 
     private val _manualCount = MutableStateFlow(ManualConfigStore.load(app).size)
     val manualCount: StateFlow<Int> = _manualCount.asStateFlow()
@@ -128,6 +130,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun disconnect() {
         job?.cancel()
         engine.stop()
+        warpEngine.stop()
         _ui.update { it.copy(phase = Phase.Idle, title = "قطع است") }
         log("اتصال قطع شد", LogKind.Info)
     }
@@ -135,6 +138,26 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun launchConnect() {
         job?.cancel()
         job = viewModelScope.launch {
+            if (_warpMode.value) {
+                engine.stop()
+                _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال به WARP...") }
+                log("راه‌اندازی تونل Cloudflare WARP...", LogKind.Info)
+                val result = try {
+                    warpEngine.start()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                if (result.isSuccess) {
+                    _ui.update { it.copy(phase = Phase.Connected, title = "متصل • Cloudflare WARP", canSwitch = false) }
+                    log("تونل WARP برقرار شد", LogKind.Ok)
+                } else {
+                    fail(result.exceptionOrNull()?.message ?: "اتصال WARP ناموفق بود")
+                }
+                return@launch
+            }
+            warpEngine.stop()
             engine.stop()
             if (ranked.isEmpty()) {
                 val manual = ManualConfigStore.load(getApplication())
