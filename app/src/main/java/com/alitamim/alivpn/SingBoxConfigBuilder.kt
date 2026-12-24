@@ -165,11 +165,16 @@ object SingBoxConfigBuilder {
         }
         val userInfo = authority.substringBeforeLast('@', "")
         val endpoint = authority.substringAfterLast('@')
-        val credentials = if (userInfo.isNotBlank()) {
+        var credentials = if (userInfo.isNotBlank()) {
             decode(userInfo)
         } else {
             val parsedUser = URI("ss://${authority}")
             decode(parsedUser.rawUserInfo.orEmpty())
+        }
+        // The most common share format (SIP002) stores "method:password" as base64 before the "@".
+        // Without this step such links were rejected as "method or password is missing".
+        if (!credentials.contains(':') && userInfo.isNotBlank()) {
+            decodeBase64(userInfo)?.takeIf { it.contains(':') }?.let { credentials = it }
         }
         val method = credentials.substringBefore(':')
         val password = credentials.substringAfter(':', "")
@@ -189,6 +194,17 @@ object SingBoxConfigBuilder {
             .put("server_port", parsedEndpoint.port)
             .put("method", method)
             .put("password", password)
+    }
+
+    /** Standard or URL-safe base64, with or without padding. Null if it is not base64. */
+    private fun decodeBase64(value: String): String? {
+        val clean = value.trim()
+        val padded = clean + "=".repeat((4 - clean.length % 4) % 4)
+        for (flags in intArrayOf(Base64.DEFAULT, Base64.URL_SAFE)) {
+            val text = runCatching { String(Base64.decode(padded, flags), StandardCharsets.UTF_8) }.getOrNull()
+            if (text != null) return text
+        }
+        return null
     }
 
     private fun tlsObject(query: Map<String, String>, reality: Boolean): JSONObject {

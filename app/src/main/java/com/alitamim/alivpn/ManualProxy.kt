@@ -15,13 +15,29 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.net.URI
 
-/** A user-supplied proxy link applied to all apps through the sing-box TUN. */
+/** User-supplied proxy links applied to all apps through the sing-box TUN. */
 object ManualProxy {
+    /** How many pasted links are really tried, one after another. */
+    private const val MAX_TRIES = 8
+    private val LINK_START = Regex("(?:vless|vmess|trojan|ss|socks5|socks|http)://")
+
     private fun prefs(context: Context) = context.getSharedPreferences("manual_proxy", Context.MODE_PRIVATE)
 
     fun load(context: Context): String = prefs(context).getString("link", "").orEmpty()
 
     fun save(context: Context, link: String) = prefs(context).edit().putString("link", link.trim()).apply()
+
+    /**
+     * Every link inside a pasted text. The text may hold many links, emoji, notes, and even links glued
+     * together; each link ends where whitespace or the next link starts.
+     */
+    fun extractLinks(text: String): List<String> {
+        val starts = LINK_START.findAll(text).map { it.range.first }.toList()
+        return starts.mapIndexed { i, start ->
+            val end = if (i + 1 < starts.size) starts[i + 1] else text.length
+            text.substring(start, end).trim().takeWhile { !it.isWhitespace() }.trimEnd('.', ',', ';')
+        }.filter { it.length >= 12 }.distinct()
+    }
 
     fun config(link: String): String {
         val scheme = link.substringBefore("://").lowercase()
@@ -49,9 +65,21 @@ object ManualProxy {
         return json.toString()
     }
 
-    /** Blocking; call from a worker thread. */
-    fun connect(context: Context, link: String): Boolean {
-        val config = config(link)
+    /** True if [text] holds at least one link this app can turn into a working config. */
+    fun isValid(text: String): Boolean =
+        extractLinks(text).ifEmpty { listOf(text.trim()) }.any { runCatching { config(it) }.isSuccess }
+
+    /** Blocking; call from a worker thread. Tries every link found in [text] until one works. */
+    fun connect(context: Context, text: String): Boolean {
+        val links = extractLinks(text).ifEmpty { listOf(text.trim()) }.take(MAX_TRIES)
+        for (link in links) {
+            if (connectOne(context, link)) return true
+        }
+        return false
+    }
+
+    private fun connectOne(context: Context, link: String): Boolean {
+        val config = runCatching { config(link) }.getOrNull() ?: return false
         val prefs = context.getSharedPreferences(AliVpnService.PREFS, Context.MODE_PRIVATE)
         prefs.edit().remove(AliVpnService.KEY_STATE).commit()
         AliVpnService.start(context.applicationContext, config)
@@ -67,7 +95,10 @@ object ManualProxy {
             Thread.sleep(1500)
             ok = runBlocking { AliSoftEtherConnector.verifyInternet() }
         }
-        if (!ok) VlessFallback.stop(context)
+        if (!ok) {
+            VlessFallback.stop(context)
+            Thread.sleep(1500)
+        }
         return ok
     }
 }
@@ -81,7 +112,7 @@ fun ManualProxyDialog(initial: String, onDismiss: () -> Unit, onConnect: (String
         title = { Text("پروکسی دستی") },
         text = {
             Column {
-                Text("لینک vless، vmess، trojan، ss، socks5 یا http را وارد کن. روی همه برنامه‌ها اعمال می‌شود.")
+                Text("یک یا چند لینک vless، vmess، trojan، ss، socks5 یا http را وارد کن. به ترتیب امتحان می‌شوند و روی همه برنامه‌ها اعمال می‌شود.")
                 OutlinedTextField(value = link, onValueChange = { link = it; error = null }, maxLines = 5)
                 error?.let { Text(it) }
             }
@@ -89,7 +120,7 @@ fun ManualProxyDialog(initial: String, onDismiss: () -> Unit, onConnect: (String
         confirmButton = {
             TextButton(onClick = {
                 val value = link.trim()
-                if (runCatching { ManualProxy.config(value) }.isSuccess) onConnect(value)
+                if (ManualProxy.isValid(value)) onConnect(value)
                 else error = "لینک نامعتبر یا پشتیبانی‌نشده است"
             }) { Text("ذخیره و اتصال") }
         },
