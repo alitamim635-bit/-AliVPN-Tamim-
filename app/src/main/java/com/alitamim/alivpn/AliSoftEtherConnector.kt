@@ -12,15 +12,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 
 object AliSoftEtherConnector {
-    fun connect(context: Context, server: VpnGateServer) {
+    fun connect(context: Context, server: VpnGateServer, port: Int = 443) {
+        require(port in setOf(443, 992, 5555)) { "پورت SoftEther پشتیبانی نمی‌شود: $port" }
         val app = context.applicationContext
         val prefs = PreferenceManager.getDefaultSharedPreferences(app)
         val saved = prefs.edit()
             .putString(MvcPreference.HOME_HOSTNAME.name, server.ip)
-            .putString(MvcPreference.SSL_PORT.name, "443")
+            .putString(MvcPreference.SSL_PORT.name, port.toString())
             .putString(MvcPreference.HOME_HUB.name, "VPNGATE")
             .putString(MvcPreference.HOME_USERNAME.name, "vpn")
             .putString(MvcPreference.HOME_PASSWORD.name, "vpn")
@@ -37,6 +40,40 @@ object AliSoftEtherConnector {
             app,
             Intent(app, SoftEtherVpnService::class.java).setAction(ACTION_VPN_CONNECT)
         )
+    }
+
+
+    /**
+     * VPN Gate's iPhone CSV does not publish the SoftEther listener port.
+     * Probe the standard SoftEther listener ports, then negotiate each reachable
+     * port instead of assuming every volunteer server listens on TCP/443.
+     */
+    suspend fun connectToServer(
+        context: Context,
+        server: VpnGateServer,
+        timeoutPerPortMs: Long = 38_000L
+    ): Int? {
+        val ports = withContext(Dispatchers.IO) {
+            listOf(443, 992, 5555).filter { port ->
+                runCatching {
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(server.ip, port), 2_000)
+                        true
+                    }
+                }.getOrDefault(false)
+            }
+        }
+        if (ports.isEmpty()) {
+            return null
+        }
+
+        for (port in ports) {
+            connect(context, server, port)
+            if (awaitTunnel(timeoutPerPortMs)) return port
+            disconnect(context)
+            delay(900)
+        }
+        return null
     }
 
     fun disconnect(context: Context) {
