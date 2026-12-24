@@ -3,17 +3,10 @@ package com.alitamim.alivpn
 import android.app.Application
 import android.os.Build
 import android.util.Log
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.SetupOptions
 import org.json.JSONObject
-import java.io.File
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 class AliVpnApplication : Application() {
     @Volatile
@@ -57,13 +50,11 @@ class AliVpnApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
 
         // Prepare the native runtime once at process startup. A VPN service must
         // still establish its own TUN and start a CommandServer before reporting connected.
         runCatching { ensureLibboxInitialized() }
             .onFailure { Log.e("AliVPN", "libbox initialization failed", it) }
-
-        // VPN Gate server discovery now runs on demand from the home screen.
-        // Do not schedule the old Telegram/VLESS config refresh in the background.
     }
 }
