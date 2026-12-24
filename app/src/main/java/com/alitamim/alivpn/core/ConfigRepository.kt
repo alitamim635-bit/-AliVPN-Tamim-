@@ -20,7 +20,8 @@ object ConfigRepository {
         "ProxyMtAlpha",
         "isubvpn",
         "Mehxray",
-        "persianvpnhub"
+        "persianvpnhub",
+        "PinkProxy"
     )
 
     /** Fallback: config list produced by the GitHub Actions aggregator. */
