@@ -6,7 +6,6 @@ data class VpnGateServer(
     val pingMs: Int,
     val speedBps: Long,
     val country: String,
-    val countryCode: String
-) {
-    val id: String get() = "vpngate_$hostName"
-}
+    val countryCode: String,
+    val tcpPort: Int? = null
+)

@@ -4,51 +4,62 @@ import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import java.util.concurrent.Executors
 
 private val Muted = Color(0xFF737987)
 private val Green = Color(0xFF20C997)
 private val Gold = Color(0xFFE0A52B)
+private const val TELEGRAM_URL = "https://t.me/isubvpn"
 
 class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -60,6 +71,9 @@ class MainActivity : ComponentActivity() {
     private val candidates = mutableStateOf<List<VpnGateServer>>(emptyList())
     private val selectedIp = mutableStateOf("")
     private val busy = mutableStateOf(false)
+    private val refreshing = mutableStateOf(false)
+    private var manualPick = false
+    private val listWorker = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,11 +83,8 @@ class MainActivity : ComponentActivity() {
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
-                if (result.resultCode == RESULT_OK) {
-                    beginConnection { permissionMessage = it }
-                } else {
-                    permissionMessage = "مجوز VPN صادر نشد"
-                }
+                if (result.resultCode == RESULT_OK) beginConnection()
+                else permissionMessage = "مجوز VPN صادر نشد"
             }
 
             MaterialTheme {
@@ -88,13 +99,14 @@ class MainActivity : ComponentActivity() {
                         permissionStatus = permissionMessage,
                         isBusy = busy.value,
                         toggleConnection = {
-                            if (status.value == "connected" || status.value == "connecting") {
-                                AliSoftEtherConnector.disconnect(this@MainActivity)
+                            if (status.value == "connected") {
+                                if (VlessFallback.isActive(this@MainActivity)) VlessFallback.stop(this@MainActivity)
+                                else AliSoftEtherConnector.disconnect(this@MainActivity)
                                 status.value = "stopped"
                                 message.value = "درخواست قطع اتصال ارسال شد"
                             } else {
                                 val consent = VpnService.prepare(this@MainActivity)
-                                if (consent == null) beginConnection { permissionMessage = it }
+                                if (consent == null) beginConnection()
                                 else permissionLauncher.launch(consent)
                             }
                         },
@@ -114,11 +126,12 @@ class MainActivity : ComponentActivity() {
                                                 text = "${server.country} • ${server.ip}  |  ${server.pingMs} ms",
                                                 modifier = Modifier.fillMaxWidth().clickable {
                                                     selectedIp.value = server.ip
+                                                    manualPick = true
                                                     serverLabel.value = "${server.country} • ${server.ip}"
                                                     settingsOpen = false
                                                     message.value = "سرور انتخاب شد؛ برای اتصال دکمه را بزن"
                                                 }.padding(vertical = 12.dp),
-                                                color = if (selectedIp.value == server.ip) Green else Color.White
+                                                color = if (selectedIp.value == server.ip) Green else Color.Unspecified
                                             )
                                         }
                                     }
@@ -139,99 +152,93 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshServerList() {
-        if (busy.value) return
-        busy.value = true
+        if (refreshing.value) return
+        refreshing.value = true
         serverStatus.value = "در حال دریافت فهرست سرورهای VPN Gate…"
-        worker.execute {
+        listWorker.execute {
             val result = runCatching { kotlinx.coroutines.runBlocking { VpnGateRepository.refresh() } }
             runOnUiThread {
-                busy.value = false
+                refreshing.value = false
                 result.onSuccess { list ->
                     candidates.value = list
                     serverCount.value = list.size.toString()
-                    if (selectedIp.value.isBlank() || list.none { it.ip == selectedIp.value }) selectedIp.value = list.firstOrNull()?.ip.orEmpty()
-                    val chosen = list.firstOrNull { it.ip == selectedIp.value } ?: list.firstOrNull()
+                    if (list.none { it.ip == selectedIp.value }) {
+                        selectedIp.value = list.firstOrNull()?.ip.orEmpty()
+                        manualPick = false
+                    }
+                    val chosen = list.firstOrNull { it.ip == selectedIp.value }
                     serverLabel.value = chosen?.let { "${it.country} • ${it.ip}" } ?: "—"
-                    serverStatus.value = "فهرست به‌روز شد؛ اتصال واقعی هنگام انتخاب سرور بررسی می‌شود"
-                    message.value = "آماده اتصال از طریق SoftEther"
+                    serverStatus.value = "فهرست به‌روز شد"
+                    if (!busy.value && status.value != "connected") message.value = "آماده اتصال"
                 }.onFailure { e ->
                     serverStatus.value = e.message ?: "دریافت فهرست سرورها ناموفق بود"
-                    message.value = "دریافت فهرست ناموفق بود؛ جزئیات خطا در وضعیت سرورها نمایش داده شده است"
                 }
             }
         }
     }
 
-    private fun beginConnection(onMessage: (String) -> Unit) {
+    private fun beginConnection() {
         if (busy.value) return
-        if (candidates.value.isEmpty()) {
-            onMessage("ابتدا فهرست سرورها را تازه‌سازی کن")
-            refreshServerList()
-            return
-        }
         busy.value = true
         status.value = "connecting"
-        message.value = "در حال آزمایش و اتصال به سرورهای SoftEther…"
+        val available = candidates.value
+        val preferred = available.firstOrNull { it.ip == selectedIp.value }
+        val useVlessFirst = !manualPick || preferred == null
         worker.execute {
-            var connected: VpnGateServer? = null
-            var connectedPort: Int? = null
+            var success: String? = null
             var failure = "هیچ سروری اتصال کامل را برقرار نکرد"
-            val available = candidates.value
-            val preferred = available.firstOrNull { it.ip == selectedIp.value }
-            val ordered = listOfNotNull(preferred) + available.filter { it.ip != preferred?.ip }
-            for (server in ordered.take(5)) {
-                runOnUiThread {
-                    serverLabel.value = "${server.country} • ${server.ip}"
-                    message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
+            fun tryVless() {
+                if (VlessFallback.connect(this) { text -> runOnUiThread { message.value = text } }) {
+                    success = "اتصال VLESS برقرار و اینترنت آزمایش شد"
                 }
-                try {
-                    val attemptedPort = kotlinx.coroutines.runBlocking {
-                        AliSoftEtherConnector.connectToServer(this@MainActivity, server, 38_000L)
+            }
+            fun trySoftEther() {
+                val ordered = listOfNotNull(preferred) + available.filter { it.ip != preferred?.ip }
+                for (server in ordered.take(8)) {
+                    runOnUiThread {
+                        serverLabel.value = "${server.country} • ${server.ip}"
+                        message.value = "در حال آزمایش ${server.ip} و مذاکره SoftEther…"
                     }
-                    if (attemptedPort == null) {
-                        failure = kittoku.mvc.service.SoftEtherVpnService.lastError
-                            ?: "روی این سرور هیچ‌یک از پورت‌های استاندارد SoftEther در دسترس نبود یا مذاکره ناموفق شد"
-                        AliSoftEtherConnector.disconnect(this@MainActivity)
-                        Thread.sleep(800)
-                        continue
+                    try {
+                        val port = kotlinx.coroutines.runBlocking {
+                            AliSoftEtherConnector.connectToServer(this@MainActivity, server)
+                        }
+                        if (port == null) {
+                            failure = kittoku.mvc.service.SoftEtherVpnService.lastError
+                                ?: "سرورهای SoftEther پاسخ ندادند"
+                        } else if (kotlinx.coroutines.runBlocking { AliSoftEtherConnector.verifyInternet() }) {
+                            success = "اتصال SoftEther از پورت $port برقرار و اینترنت آزمایش شد"
+                            return
+                        } else {
+                            failure = "تونل ساخته شد اما اینترنت کار نکرد"
+                        }
+                    } catch (e: Exception) {
+                        failure = e.message ?: "خطای اتصال"
                     }
-                    val internet = kotlinx.coroutines.runBlocking {
-                        AliSoftEtherConnector.verifyInternet()
-                    }
-                    if (internet) {
-                        connected = server
-                        connectedPort = attemptedPort
-                        break
-                    }
-                    failure = "تونل ساخته شد اما آزمایش ترافیک اینترنت موفق نبود"
-                    AliSoftEtherConnector.disconnect(this)
-                    Thread.sleep(800)
-                } catch (e: Exception) {
-                    failure = e.message ?: "خطای اتصال"
                     runCatching { AliSoftEtherConnector.disconnect(this) }
                     Thread.sleep(800)
                 }
             }
+            runCatching {
+                if (useVlessFirst) tryVless() else trySoftEther()
+                if (success == null) {
+                    if (useVlessFirst) trySoftEther() else tryVless()
+                }
+            }.onFailure { failure = it.message ?: "خطای اتصال" }
             runOnUiThread {
                 busy.value = false
-                if (connected != null) {
-                    status.value = "connected"
-                    serverLabel.value = "${connected!!.country} • ${connected!!.ip}"
-                    message.value = "اتصال SoftEther از پورت $connectedPort برقرار و ترافیک اینترنت آزمایش شد"
-                } else {
-                    status.value = "error"
-                    message.value = failure
-                    serverStatus.value = "سرورهای بررسی‌شده پاسخ اتصال کامل ندادند؛ دوباره فهرست را تازه‌سازی کن"
-                }
+                status.value = if (success != null) "connected" else "error"
+                message.value = success ?: failure
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (kittoku.mvc.service.SoftEtherVpnService.isConnected) {
+        if (busy.value) return
+        if (kittoku.mvc.service.SoftEtherVpnService.isConnected || VlessFallback.isActive(this)) {
             status.value = "connected"
-            message.value = "تونل SoftEther برقرار است"
+            message.value = "تونل برقرار است"
         } else if (status.value == "connected") {
             status.value = "stopped"
             message.value = "اتصال VPN قطع شده است"
@@ -240,7 +247,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        listWorker.shutdownNow()
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun PowerIcon(connected: Boolean) {
+    Canvas(Modifier.size(90.dp)) {
+        val w = size.width
+        val stroke = 6.dp.toPx()
+        if (connected) {
+            drawRoundRect(Green, Offset(w * 0.22f, w * 0.22f), Size(w * 0.56f, w * 0.56f), CornerRadius(8.dp.toPx()))
+        } else {
+            drawArc(
+                Green, startAngle = -60f, sweepAngle = 300f, useCenter = false,
+                topLeft = Offset(w * 0.12f, w * 0.14f), size = Size(w * 0.76f, w * 0.76f),
+                style = Stroke(stroke, cap = StrokeCap.Round)
+            )
+            drawLine(Green, Offset(w / 2f, w * 0.04f), Offset(w / 2f, w * 0.46f), stroke, StrokeCap.Round)
+        }
     }
 }
 
@@ -259,7 +285,9 @@ private fun AliVpnHome(
 ) {
     val connected = connectionStatus == "connected"
     val connecting = connectionStatus == "connecting"
-    Box(modifier = Modifier.fillMaxSize()) {
+    val uriHandler = LocalUriHandler.current
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val screenHeight = maxHeight
         Image(
             painter = painterResource(id = R.drawable.alivpn_background),
             contentDescription = "پس‌زمینه AliVPN",
@@ -268,19 +296,20 @@ private fun AliVpnHome(
         )
         Box(Modifier.fillMaxSize().background(Color(0xCC050812)))
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 34.dp),
+            modifier = Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = screenHeight)
+                .padding(horizontal = 24.dp, vertical = 34.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .border(1.dp, Gold, RoundedCornerShape(40.dp))
-                        .background(Color(0xFF101522), RoundedCornerShape(40.dp))
-                        .padding(horizontal = 22.dp, vertical = 13.dp)
-                ) {
-                    Text("AliVPN • ${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
+            Box(
+                modifier = Modifier
+                    .border(1.dp, Gold, RoundedCornerShape(40.dp))
+                    .background(Color(0xFF101522), RoundedCornerShape(40.dp))
+                    .padding(horizontal = 22.dp, vertical = 13.dp)
+            ) {
+                Text("AliVPN • ${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
@@ -293,7 +322,7 @@ private fun AliVpnHome(
                         .clickable(enabled = !isBusy) { toggleConnection() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (connected) "■" else "⏻", color = Green, fontSize = 100.sp, fontWeight = FontWeight.Light)
+                    PowerIcon(connected)
                 }
                 Spacer(Modifier.height(26.dp))
                 Text(
@@ -315,7 +344,7 @@ private fun AliVpnHome(
                 Spacer(Modifier.height(6.dp))
                 Text("⚙ تنظیمات و انتخاب سرور", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !isBusy) { openSettings() })
                 Spacer(Modifier.height(6.dp))
-                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable(enabled = !isBusy) { refreshServers() })
+                Text("تازه‌سازی فهرست سرورها", color = Green, fontSize = 13.sp, modifier = Modifier.clickable { refreshServers() })
                 Spacer(Modifier.height(8.dp))
                 Text("سرور انتخابی: $selectedServer", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
@@ -328,11 +357,13 @@ private fun AliVpnHome(
                     color = Muted,
                     fontSize = 12.sp
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    "اتصال فقط پس از مذاکره SoftEther و بررسی دسترسی اینترنت تأیید می‌شود",
-                    color = Color(0xFF8A6570),
-                    fontSize = 10.sp
+                    "✈ کانال تلگرام @isubvpn",
+                    color = Green,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { runCatching { uriHandler.openUri(TELEGRAM_URL) } }.padding(6.dp)
                 )
                 Spacer(Modifier.height(10.dp))
                 Text("ALI TAMIM", color = Color(0xFF555D6B), fontSize = 10.sp, fontWeight = FontWeight.Bold)

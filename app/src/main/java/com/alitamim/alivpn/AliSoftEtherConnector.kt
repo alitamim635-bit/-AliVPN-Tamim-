@@ -18,7 +18,7 @@ import java.net.URL
 
 object AliSoftEtherConnector {
     fun connect(context: Context, server: VpnGateServer, port: Int = 443) {
-        require(port in setOf(443, 992, 5555)) { "پورت SoftEther پشتیبانی نمی‌شود: $port" }
+        require(port in 1..65535) { "پورت نامعتبر: $port" }
         val app = context.applicationContext
         val prefs = PreferenceManager.getDefaultSharedPreferences(app)
         val saved = prefs.edit()
@@ -42,34 +42,23 @@ object AliSoftEtherConnector {
         )
     }
 
-
-    /**
-     * VPN Gate's iPhone CSV does not publish the SoftEther listener port.
-     * Probe the standard SoftEther listener ports, then negotiate each reachable
-     * port instead of assuming every volunteer server listens on TCP/443.
-     */
+    /** Tries the server's published TCP port first, then the standard SoftEther ports. */
     suspend fun connectToServer(
         context: Context,
         server: VpnGateServer,
-        timeoutPerPortMs: Long = 38_000L
+        timeoutPerPortMs: Long = 20_000L
     ): Int? {
         SoftEtherVpnService.isConnected = false
         SoftEtherVpnService.lastError = null
         SoftEtherVpnService.isStopping = false
+        val candidates = (listOfNotNull(server.tcpPort) + listOf(443, 992, 5555)).distinct()
         val ports = withContext(Dispatchers.IO) {
-            listOf(443, 992, 5555).filter { port ->
+            candidates.filter { port ->
                 runCatching {
-                    Socket().use { socket ->
-                        socket.connect(InetSocketAddress(server.ip, port), 2_000)
-                        true
-                    }
-                }.getOrDefault(false)
+                    Socket().use { it.connect(InetSocketAddress(server.ip, port), 2_500) }
+                }.isSuccess
             }
         }
-        if (ports.isEmpty()) {
-            return null
-        }
-
         for (port in ports) {
             connect(context, server, port)
             if (awaitTunnel(timeoutPerPortMs)) return port
@@ -98,12 +87,11 @@ object AliSoftEtherConnector {
     }
 
     suspend fun verifyInternet(): Boolean = withContext(Dispatchers.IO) {
-        val urls = listOf(
+        listOf(
             "https://www.google.com/generate_204",
             "https://connectivitycheck.gstatic.com/generate_204",
             "https://cp.cloudflare.com/generate_204"
-        )
-        urls.any { address ->
+        ).any { address ->
             runCatching {
                 val c = URL(address).openConnection() as HttpURLConnection
                 c.connectTimeout = 7_000

@@ -1,5 +1,6 @@
 package com.alitamim.alivpn
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -15,9 +16,7 @@ object VpnGateRepository {
         var lastError: Exception? = null
         for (endpoint in endpoints) {
             try {
-                val servers = download(endpoint)
-                if (servers.isNotEmpty()) return@withContext servers
-                lastError = IllegalStateException("منبع $endpoint فهرست خالی برگرداند")
+                return@withContext download(endpoint)
             } catch (e: Exception) {
                 lastError = e
             }
@@ -31,10 +30,7 @@ object VpnGateRepository {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 35_000
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AliVPN/0.5.2")
-            setRequestProperty("Accept", "text/csv,text/plain,*/*")
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AliVPN/0.5.6")
             setRequestProperty("Cache-Control", "no-cache")
         }
         try {
@@ -44,50 +40,51 @@ object VpnGateRepository {
             val servers = parse(csv)
                 .filter { it.ip.isNotBlank() && it.pingMs >= 0 && it.speedBps > 0 }
                 .distinctBy { it.ip }
-                .sortedWith(compareBy<VpnGateServer> { it.pingMs }.thenByDescending { it.speedBps })
+                .sortedWith(
+                    compareBy<VpnGateServer> { it.tcpPort == null }
+                        .thenBy { it.pingMs }
+                        .thenByDescending { it.speedBps }
+                )
                 .take(40)
-            check(servers.isNotEmpty()) { "پاسخ دریافت شد اما هیچ سرور معتبر و دارای سرعتی در آن نبود" }
+            check(servers.isNotEmpty()) { "هیچ سرور معتبری در پاسخ نبود" }
             return servers
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun parse(csv: String): List<VpnGateServer> {
-        val result = mutableListOf<VpnGateServer>()
-        csv.lineSequence().forEach { raw ->
-            val line = raw.trim().removePrefix("\uFEFF")
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("*")) return@forEach
-            val cols = splitCsv(line)
-            if (cols.size < 7) return@forEach
-            val ip = cols[1].trim()
-            val ping = cols[3].trim().toIntOrNull() ?: return@forEach
-            val speed = cols[4].trim().toLongOrNull() ?: return@forEach
-            if (ip.isBlank()) return@forEach
-            result += VpnGateServer(
-                hostName = cols[0].trim(),
-                ip = ip,
-                pingMs = ping,
-                speedBps = speed,
-                country = cols[5].trim(),
-                countryCode = cols[6].trim()
-            )
-        }
-        return result
-    }
+    private fun parse(csv: String): List<VpnGateServer> = csv.lineSequence().mapNotNull { raw ->
+        val line = raw.trim().removePrefix("\uFEFF")
+        if (line.isEmpty() || line.startsWith("#") || line.startsWith("*")) return@mapNotNull null
+        val cols = splitCsv(line)
+        if (cols.size < 7) return@mapNotNull null
+        val ping = cols[3].trim().toIntOrNull() ?: return@mapNotNull null
+        val speed = cols[4].trim().toLongOrNull() ?: return@mapNotNull null
+        VpnGateServer(
+            hostName = cols[0].trim(),
+            ip = cols[1].trim(),
+            pingMs = ping,
+            speedBps = speed,
+            country = cols[5].trim(),
+            countryCode = cols[6].trim(),
+            tcpPort = cols.getOrNull(14)?.let { tcpPort(it) }
+        )
+    }.toList()
+
+    /** The last CSV column is a base64 OpenVPN profile; its TCP port is served by the same SoftEther server. */
+    private fun tcpPort(encoded: String): Int? = runCatching {
+        val lines = String(Base64.decode(encoded.trim(), Base64.DEFAULT)).lines().map { it.trim() }
+        if (lines.none { it.startsWith("proto tcp") }) null
+        else lines.firstOrNull { it.startsWith("remote ") }
+            ?.split(Regex("\\s+"))?.getOrNull(2)?.toIntOrNull()?.takeIf { it in 1..65535 }
+    }.getOrNull()
 
     private fun splitCsv(line: String): List<String> {
         val fields = mutableListOf<String>()
         val field = StringBuilder()
         var quoted = false
-        var i = 0
-        while (i < line.length) {
-            val ch = line[i]
+        for (ch in line) {
             when {
-                ch == '"' && quoted && i + 1 < line.length && line[i + 1] == '"' -> {
-                    field.append('"')
-                    i++
-                }
                 ch == '"' -> quoted = !quoted
                 ch == ',' && !quoted -> {
                     fields += field.toString()
@@ -95,7 +92,6 @@ object VpnGateRepository {
                 }
                 else -> field.append(ch)
             }
-            i++
         }
         fields += field.toString()
         return fields
