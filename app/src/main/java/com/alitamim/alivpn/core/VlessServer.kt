@@ -59,7 +59,7 @@ object VlessParser {
             "headerType" to json.optString("type"),
             "sni" to json.optString("sni"),
             "fp" to json.optString("fp")
-        ).filterValues { it.isNotBlank() }
+        ).filterValues { it.isNotBlank() }.toMutableMap()
 
         json.optString("alpn").takeIf { it.isNotBlank() }?.let { params["alpn"] = it }
         return VlessServer(
