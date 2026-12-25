@@ -46,6 +46,27 @@ object ServerTester {
             }
         }
 
+    /** Two-letter country of the exit server (Cloudflare trace), or null if unknown. */
+    suspend fun exitCountry(timeoutMs: Int = 7000): String? =
+        withContext(Dispatchers.IO) {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT))
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL("https://www.cloudflare.com/cdn-cgi/trace").openConnection(proxy) as HttpURLConnection
+                conn.connectTimeout = timeoutMs
+                conn.readTimeout = timeoutMs
+                conn.inputStream.bufferedReader().use { it.readText() }
+                    .lineSequence()
+                    .firstOrNull { it.startsWith("loc=") }
+                    ?.removePrefix("loc=")
+                    ?.trim()
+            } catch (e: Exception) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
     /**
      * Tests up to [maxServers] servers in waves and returns the reachable ones sorted by ping (fastest first).
      * [onWave] is called after every wave with (testedSoFar, total, aliveSoFar).
