@@ -73,7 +73,7 @@ fun SetayeshScreen(vm: HomeViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("♛", color = Gold, fontSize = 48.sp)
-        Text("ستایش", color = Gold, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+        Text("ساجده", color = Gold, fontSize = 36.sp, fontWeight = FontWeight.Bold)
         Text("اتصال امن، ساده و سریع", color = Grey, fontSize = 15.sp)
         Spacer(Modifier.height(20.dp))
         Text(

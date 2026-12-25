@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,19 +29,22 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alitamim.alivpn.core.SubscriptionFetcher
+import kotlinx.coroutines.launch
 
 private val Green = Color(0xFF22C58B)
 private val Panel = Color(0xFF0B1620)
 private val Muted = Color(0xFF8FA3B5)
 
 /**
- * Floating "manual config" button drawn above the Xray screen, plus the paste dialog.
- * Empty areas of this overlay do not take touches, so HomeScreen underneath keeps working.
+ * Floating "add subscription or config" button drawn above the home screen, plus the paste dialog.
+ * Empty areas of this overlay do not take touches, so the screen underneath keeps working.
  */
 @Composable
 fun ManualConfigOverlay(vm: HomeViewModel) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val count by vm.manualCount.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
@@ -56,7 +60,7 @@ fun ManualConfigOverlay(vm: HomeViewModel) {
             border = BorderStroke(1.dp, Green),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
         ) {
-            Text(if (count > 0) "＋ کانفیگ دستی ($count)" else "＋ کانفیگ دستی", fontSize = 12.sp)
+            Text(if (count > 0) "＋ اشتراک ($count)" else "＋ اشتراک", fontSize = 12.sp)
         }
     }
 
@@ -66,7 +70,7 @@ fun ManualConfigOverlay(vm: HomeViewModel) {
             containerColor = Panel,
             titleContentColor = Color.White,
             textContentColor = Muted,
-            title = { Text("افزودن کانفیگ دستی") },
+            title = { Text("افزودن اشتراک یا کانفیگ") },
             text = {
                 Box {
                     OutlinedTextField(
@@ -76,17 +80,20 @@ fun ManualConfigOverlay(vm: HomeViewModel) {
                         minLines = 4,
                         textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
                         placeholder = {
-                            Text("vless:// یا trojan:// یا ss://\nچند لینک را می‌توانید زیر هم بچسبانید", fontSize = 12.sp)
+                            Text("لینک اشتراک، کانال تلگرام یا vless:// و ss://", fontSize = 12.sp)
                         }
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val r = vm.addManual(text)
-                    Toast.makeText(context, r, Toast.LENGTH_LONG).show()
-                    if (text.isNotBlank() && !r.startsWith("لینک معتبر")) text = ""
+                    val input = text
                     show = false
+                    scope.launch {
+                        val r = vm.addManual(SubscriptionFetcher.expand(input))
+                        Toast.makeText(context, r, Toast.LENGTH_LONG).show()
+                        if (!r.startsWith("لینک معتبر")) text = ""
+                    }
                 }) { Text("ذخیره", color = Green) }
             },
             dismissButton = {
