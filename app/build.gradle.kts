@@ -12,9 +12,9 @@ android {
         applicationId = "com.alitamim.alivpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
+        versionCode = 6
         versionName = "0.5.8"
-        manifestPlaceholders["appLabel"] = "alitamim8 vpn"
+        manifestPlaceholders["appLabel"] = "ستایش"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
@@ -25,7 +25,7 @@ android {
         debug {
             // Separate id, so this build installs next to the older apps.
             applicationIdSuffix = ".ali"
-            manifestPlaceholders["appLabel"] = "alitamim8 vpn"
+            manifestPlaceholders["appLabel"] = "ستایش"
         }
         release {
             isMinifyEnabled = false
