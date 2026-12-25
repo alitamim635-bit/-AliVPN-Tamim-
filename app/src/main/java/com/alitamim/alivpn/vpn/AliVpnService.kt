@@ -1,18 +1,30 @@
 package com.alitamim.alivpn.vpn
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.util.Base64
+import com.alitamim.alivpn.MainActivity
 import com.alitamim.alivpn.core.XrayConfigBuilder
 import go.Seq
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.Libv2ray
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 class AliVpnService : VpnService() {
     companion object {
@@ -21,6 +33,10 @@ class AliVpnService : VpnService() {
         const val EXTRA_CONFIG = "config"
         private const val TUN_ADDRESS = "10.10.14.1"
         private const val MTU = 1500
+        private const val CHANNEL_ID = "vpn_status"
+        private const val NOTIFICATION_ID = 1
+        private const val CHECK_SECONDS = 30L
+        private const val MAX_FAILURES = 3
     }
 
     private var tun: ParcelFileDescriptor? = null
@@ -29,6 +45,12 @@ class AliVpnService : VpnService() {
 
     // One worker thread, so start and stop requests run in the order they arrive.
     private val worker = Executors.newSingleThreadExecutor()
+
+    // Separate thread: a slow health check must not delay a stop request.
+    private val monitor = Executors.newSingleThreadScheduledExecutor()
+    private var healthTask: ScheduledFuture<*>? = null
+    @Volatile private var generation = 0
+    private var failures = 0
 
     private val callback = object : CoreCallbackHandler {
         override fun startup(): Long = 0
@@ -41,6 +63,7 @@ class AliVpnService : VpnService() {
             // stopService() alone does not close an established VPN: close the TUN ourselves.
             worker.execute {
                 stopEngine()
+                leaveForeground()
                 // Do not overwrite Starting: a newer attempt may already be waiting.
                 if (VpnController.status.value is VpnStatus.Running) {
                     VpnController.status.value = VpnStatus.Stopped
@@ -56,6 +79,35 @@ class AliVpnService : VpnService() {
         }
         worker.execute { startEngine(config, startId) }
         return START_NOT_STICKY
+    }
+
+    /** A foreground service is much less likely to be killed when the app is in the background. */
+    private fun enterForeground() {
+        runCatching {
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getSystemService(NotificationManager::class.java).createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "VPN", NotificationManager.IMPORTANCE_LOW)
+                )
+                Notification.Builder(this, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            val open = PendingIntent.getActivity(
+                this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = builder
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("VPN فعال است")
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build()
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun leaveForeground() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     /** Xray wants the XUDP base key as base64url (no padding) of exactly 32 bytes. */
@@ -84,6 +136,7 @@ class AliVpnService : VpnService() {
                 .addDisallowedApplication(packageName)
             val iface = builder.establish() ?: throw IllegalStateException("مجوز VPN داده نشده است")
             tun = iface
+            enterForeground()
 
             val ctl = Libv2ray.newCoreController(callback)
             ctl.startLoop(config, 0)
@@ -111,16 +164,60 @@ class AliVpnService : VpnService() {
             }
             tunnelStarted = true
             VpnController.status.value = VpnStatus.Running
+            startWatchdog(config)
         } catch (e: Throwable) {
             stopEngine()
+            leaveForeground()
             VpnController.status.value =
                 VpnStatus.Failed(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
             stopSelf(startId)
         }
     }
 
+    /** If no traffic passes several times in a row, restart the Xray core (the TUN stays up). */
+    private fun startWatchdog(config: String) {
+        val current = generation
+        failures = 0
+        healthTask = monitor.scheduleWithFixedDelay({
+            if (current != generation) return@scheduleWithFixedDelay
+            if (isHealthy()) {
+                failures = 0
+            } else if (++failures >= MAX_FAILURES) {
+                failures = 0
+                runCatching { worker.execute { restartCore(config, current) } }
+            }
+        }, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
+    }
+
+    private fun isHealthy(): Boolean = runCatching {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT))
+        val c = URL("http://1.1.1.1/").openConnection(proxy) as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 10_000
+        c.instanceFollowRedirects = false
+        try {
+            c.responseCode > 0
+        } finally {
+            c.disconnect()
+        }
+    }.getOrDefault(false)
+
+    @Synchronized
+    private fun restartCore(config: String, expected: Int) {
+        if (expected != generation) return
+        runCatching { controller?.stopLoop() }
+        runCatching {
+            val ctl = Libv2ray.newCoreController(callback)
+            ctl.startLoop(config, 0)
+            controller = ctl
+        }
+    }
+
     @Synchronized
     private fun stopEngine() {
+        generation++
+        healthTask?.cancel(false)
+        healthTask = null
         try { if (tunnelStarted) TProxyService.TProxyStopService() } catch (_: Throwable) {}
         tunnelStarted = false
         try { controller?.stopLoop() } catch (_: Throwable) {}
@@ -131,10 +228,12 @@ class AliVpnService : VpnService() {
 
     override fun onRevoke() {
         stopEngine()
+        leaveForeground()
         stopSelf()
     }
 
     override fun onDestroy() {
+        monitor.shutdownNow()
         worker.shutdown()
         stopEngine()
         if (VpnController.status.value !is VpnStatus.Failed) {

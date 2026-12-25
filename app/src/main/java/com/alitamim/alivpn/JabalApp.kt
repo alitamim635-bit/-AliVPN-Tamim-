@@ -27,10 +27,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.alitamim.alivpn.core.ServerTester
+import com.alitamim.alivpn.core.UserServers
+import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.WarpVpnEngine
+import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,9 +47,11 @@ import kotlinx.coroutines.launch
 /**
  * Connects the Jabal VPN screen to the engines.
  * WireGuard (WARP) and WoW run here; Xray opens the existing config screen (HomeScreen).
+ * If WARP is blocked, the owner's own servers are used instead.
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
+    private val backup = XrayVpnEngine(app)
     private var job: Job? = null
 
     private val _message = MutableStateFlow<String?>(null)
@@ -75,8 +82,43 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
             _message.value = "در حال اتصال…"
             warp.start(wow = mode == JabalMode.WOW)
                 .onSuccess { _message.value = null }
-                .onFailure { _message.value = it.message ?: "اتصال ناموفق بود" }
+                .onFailure { connectBackup() }
         }
+    }
+
+    /** Tries the owner's servers, preferring a US exit. */
+    private suspend fun connectBackup() {
+        _message.value = "WARP وصل نشد؛ در حال امتحان سرورهای پشتیبان…"
+        val servers = UserServers.reachable().take(8).map { it.first }
+        var fallback: VlessServer? = null
+        for (server in servers) {
+            if (works(server)) {
+                val country = ServerTester.exitCountry()
+                if (country == null || country == "US") {
+                    done(country)
+                    return
+                }
+                if (fallback == null) fallback = server
+            }
+            backup.stop()
+            delay(400)
+        }
+        fallback?.let {
+            if (works(it)) {
+                done(ServerTester.exitCountry())
+                return
+            }
+            backup.stop()
+        }
+        _message.value = "نه WARP و نه سرورهای پشتیبان وصل نشدند"
+    }
+
+    private suspend fun works(server: VlessServer): Boolean =
+        backup.start(server).isSuccess &&
+            ServerTester.probeViaProxy("https://www.gstatic.com/generate_204") != null
+
+    private fun done(country: String?) {
+        _message.value = "با سرور پشتیبان وصل شد" + (country?.let { " • $it" } ?: "")
     }
 }
 

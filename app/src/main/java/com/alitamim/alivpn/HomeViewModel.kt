@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.alitamim.alivpn.core.ConfigRepository
 import com.alitamim.alivpn.core.ManualConfigStore
 import com.alitamim.alivpn.core.ServerTester
+import com.alitamim.alivpn.core.UserServers
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
@@ -40,6 +41,7 @@ data class HomeUiState(
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val MAX_ATTEMPTS = 6
+        const val PREFERRED_COUNTRY = "US"
         const val CONNECTIVITY_URL = "https://www.gstatic.com/generate_204"
         const val INSTAGRAM_URL = "https://www.instagram.com/"
         const val TWITTER_URL = "https://x.com/"
@@ -105,7 +107,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun nextServer() {
         if (ranked.isEmpty()) return
         index = (index + 1) % ranked.size
-        launchConnect()
+        // The user asked for a different server, so take the first one that works.
+        launchConnect(preferCountry = false)
     }
 
     fun permissionConsumed() {
@@ -135,7 +138,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         log("اتصال قطع شد", LogKind.Info)
     }
 
-    private fun launchConnect() {
+    private fun launchConnect(preferCountry: Boolean = true) {
         job?.cancel()
         job = viewModelScope.launch {
             if (_warpMode.value) {
@@ -163,6 +166,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val manual = ManualConfigStore.load(getApplication())
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
                 if (manual.isNotEmpty()) log("${manual.size} کانفیگ دستی در ابتدای فهرست", LogKind.Ok)
+                val own = UserServers.reachable()
+                log("${own.size} سرور داخلی پاسخ داد", LogKind.Info)
                 log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
 
                 val servers = try {
@@ -174,7 +179,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     emptyList()
                 }
 
-                if (servers.isEmpty() && manual.isEmpty()) {
+                if (servers.isEmpty() && manual.isEmpty() && own.isEmpty()) {
                     fail("کانفیگی دریافت نشد؛ اینترنت یا دسترسی تلگرام را بررسی کنید")
                     return@launch
                 }
@@ -202,8 +207,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
 
-                ranked = manual.map { it to 0 } +
-                    automatic.filter { candidate -> manual.none { it.key == candidate.first.key } }
+                ranked = (manual.map { it to 0 } + own + automatic).distinctBy { it.first.key }
                 if (ranked.isEmpty()) {
                     fail("هیچ سرور سالمی پیدا نشد")
                     return@launch
@@ -212,39 +216,73 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             var attempts = 0
+            // A server that works but is not in the preferred country.
+            var fallback: Int? = null
             while (attempts < MAX_ATTEMPTS) {
-                val (server, ping) = ranked[index % ranked.size]
-                _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال...") }
-                val pingText = if (ping == 0) "کانفیگ دستی" else "پینگ ${ping}ms"
-                log("راه‌اندازی تونل روی ${server.label} ($pingText)", LogKind.Warn)
-
-                val started = try {
-                    engine.start(server)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Result.failure(error)
-                }
-                if (started.isSuccess) {
-                    val real = ServerTester.probeViaProxy(CONNECTIVITY_URL)
-                    if (real != null) {
-                        _ui.update { it.copy(phase = Phase.Connected, title = "متصل • ${server.label} (${real}ms)") }
-                        log("متصل و تایید شد: ${server.label} • پینگ واقعی ${real}ms", LogKind.Ok)
-                        val instagram = async { ServerTester.probeViaProxy(INSTAGRAM_URL) }
-                        val twitter = async { ServerTester.probeViaProxy(TWITTER_URL) }
-                        log("تست مسیر زنده: اینستاگرام ${fmt(instagram.await())} • توییتر ${fmt(twitter.await())}", LogKind.Ok)
+                val current = index % ranked.size
+                val (server, ping) = ranked[current]
+                val real = tryServer(server, ping)
+                if (real != null) {
+                    val country = ServerTester.exitCountry()
+                    val keepLooking = preferCountry && country != null && country != PREFERRED_COUNTRY &&
+                        attempts < MAX_ATTEMPTS - 1 && ranked.size > 1
+                    if (!keepLooking) {
+                        connected(server, real, country)
                         return@launch
                     }
-                    log("اینترنت از این سرور عبور نکرد؛ سرور بعدی...", LogKind.Warn)
-                } else {
-                    log(started.exceptionOrNull()?.message ?: "اتصال ناموفق بود", LogKind.Error)
+                    if (fallback == null) fallback = current
+                    log("خروجی این سرور $country است؛ جستجوی سرور آمریکا...", LogKind.Info)
                 }
                 engine.stop()
                 delay(400)
                 index++
                 attempts++
             }
+            fallback?.let {
+                index = it
+                val (server, ping) = ranked[it]
+                val real = tryServer(server, ping)
+                if (real != null) {
+                    log("سرور آمریکا پیدا نشد؛ به سرور سالم قبلی وصل شدیم", LogKind.Warn)
+                    connected(server, real, ServerTester.exitCountry())
+                    return@launch
+                }
+                engine.stop()
+            }
             fail("هیچ‌کدام از سرورهای امتحان‌شده وصل نشدند")
+        }
+    }
+
+    /** Starts the tunnel on [server]; returns the real delay in ms, or null if no traffic passes. */
+    private suspend fun tryServer(server: VlessServer, ping: Int): Int? {
+        _ui.update { it.copy(phase = Phase.Connecting, title = "در حال اتصال...") }
+        val pingText = if (ping == 0) "کانفیگ دستی" else "پینگ ${ping}ms"
+        log("راه‌اندازی تونل روی ${server.label} ($pingText)", LogKind.Warn)
+
+        val started = try {
+            engine.start(server)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+        if (started.isFailure) {
+            log(started.exceptionOrNull()?.message ?: "اتصال ناموفق بود", LogKind.Error)
+            return null
+        }
+        val real = ServerTester.probeViaProxy(CONNECTIVITY_URL)
+        if (real == null) log("اینترنت از این سرور عبور نکرد؛ سرور بعدی...", LogKind.Warn)
+        return real
+    }
+
+    private suspend fun connected(server: VlessServer, real: Int, country: String?) {
+        val where = country?.let { " • $it" } ?: ""
+        _ui.update { it.copy(phase = Phase.Connected, title = "متصل • ${server.label}$where (${real}ms)") }
+        log("متصل و تایید شد: ${server.label}$where • پینگ واقعی ${real}ms", LogKind.Ok)
+        kotlinx.coroutines.coroutineScope {
+            val instagram = async { ServerTester.probeViaProxy(INSTAGRAM_URL) }
+            val twitter = async { ServerTester.probeViaProxy(TWITTER_URL) }
+            log("تست مسیر زنده: اینستاگرام ${fmt(instagram.await())} • توییتر ${fmt(twitter.await())}", LogKind.Ok)
         }
     }
 

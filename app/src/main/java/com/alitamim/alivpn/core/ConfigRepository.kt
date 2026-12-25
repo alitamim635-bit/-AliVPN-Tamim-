@@ -21,7 +21,8 @@ object ConfigRepository {
         "ProxyMtAlpha",
         "isubvpn",
         "Mehxray",
-        "persianvpnhub"
+        "persianvpnhub",
+        "Napsternetvirani"
     )
 
     private val GITHUB_SOURCES = listOf(
