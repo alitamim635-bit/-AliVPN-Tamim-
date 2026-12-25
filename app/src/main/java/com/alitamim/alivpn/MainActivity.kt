@@ -20,9 +20,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val vm: HomeViewModel = viewModel()
                     Box(Modifier.fillMaxSize()) {
-                        HomeScreen(vm)
-                        ManualConfigOverlay(vm)
-                        MtProxyOverlay()
+                        SetayeshScreen(vm)
                     }
                 }
             }
