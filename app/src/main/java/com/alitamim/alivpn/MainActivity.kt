@@ -21,6 +21,8 @@ class MainActivity : ComponentActivity() {
                     val vm: HomeViewModel = viewModel()
                     Box(Modifier.fillMaxSize()) {
                         SetayeshScreen(vm)
+                        ManualConfigOverlay(vm)
+                        MtProxyOverlay()
                     }
                 }
             }
