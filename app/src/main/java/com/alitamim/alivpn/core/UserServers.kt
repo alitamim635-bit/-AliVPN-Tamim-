@@ -26,9 +26,10 @@ vless://48ff2b70-e180-582f-8866-d9a2edeed5f5@51.158.206.98:23576?security=realit
 
     fun servers(): List<VlessServer> = LINKS.mapNotNull { VlessParser.parse(it) }
 
-    /** Only the servers whose port answers, fastest first. */
+    /** Only servers whose port answers: up to four from the US lists first, then the owner's. */
     suspend fun reachable(): List<Pair<VlessServer, Int>> {
+        val us = ServerTester.rank(UsSubscriptions.fetch()).take(4)
         val all = servers()
-        return ServerTester.rank(all, maxServers = all.size)
+        return us + ServerTester.rank(all, maxServers = all.size)
     }
 }
