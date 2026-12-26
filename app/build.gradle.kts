@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.alitamim.alivpn"
+        applicationId = "sajedeh.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.8"
+        versionCode = 8
+        versionName = "0.5.9"
         manifestPlaceholders["appLabel"] = "ساجده"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
@@ -23,8 +23,6 @@ android {
 
     buildTypes {
         debug {
-            // Separate id, so this build installs next to the older apps.
-            applicationIdSuffix = ".sajedeh"
             manifestPlaceholders["appLabel"] = "ساجده"
         }
         release {

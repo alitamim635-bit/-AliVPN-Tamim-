@@ -130,6 +130,11 @@ fun SetayeshScreen(vm: HomeViewModel) {
         InfoRow("کانفیگ‌های دریافت‌شده", configCount)
         Spacer(Modifier.height(12.dp))
         InfoRow("پینگ اتصال", ping)
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "سازنده: علی تمیمی غریب (میان آب)",
+            color = Gold, fontSize = 13.sp, textAlign = TextAlign.Center
+        )
     }
 }
 
