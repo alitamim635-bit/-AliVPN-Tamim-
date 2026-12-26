@@ -23,7 +23,11 @@ object ConfigRepository {
         "Mehxray",
         "persianvpnhub",
         "Napsternetvirani",
-        "Alpha_V2ray_Iran"
+        "Alpha_V2ray_Iran",
+        "vaslshoo_vpn",
+        "mtpproxyirani",
+        "proxymtprotoir",
+        "TProxyRU"
     )
 
     private val GITHUB_SOURCES = listOf(
