@@ -16,8 +16,9 @@ data class MtProxy(val server: String, val port: Int, val secret: String) {
     val link: String get() = "tg://proxy?server=$server&port=$port&secret=$secret"
 }
 
-/** Collects MTProto proxy links from the same public channels as the configs and checks which ones answer. */
+/** Collects MTProto proxy links from public proxy and config channels and checks which ones answer. */
 object MtProxyRepository {
+    private val PROXY_CHANNELS = listOf("iMTProxy_ir", "PinkProxy", "darkproxy", "TelMTProto")
     private const val PAGES = 3
     private const val MAX_CANDIDATES = 90
     private const val MAX_RESULTS = 30
@@ -30,7 +31,7 @@ object MtProxyRepository {
     suspend fun fetchAlive(): List<Pair<MtProxy, Int>> = withContext(Dispatchers.IO) {
         val found = LinkedHashMap<String, MtProxy>()
         val lists = coroutineScope {
-            ConfigRepository.TELEGRAM_CHANNELS.map { ch ->
+            (PROXY_CHANNELS + ConfigRepository.TELEGRAM_CHANNELS).map { ch ->
                 async {
                     try { fetchChannel(ch) } catch (e: Exception) { emptyList<MtProxy>() }
                 }

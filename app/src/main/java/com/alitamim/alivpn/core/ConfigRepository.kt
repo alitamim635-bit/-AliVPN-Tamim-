@@ -22,7 +22,8 @@ object ConfigRepository {
         "isubvpn",
         "Mehxray",
         "persianvpnhub",
-        "Napsternetvirani"
+        "Napsternetvirani",
+        "Alpha_V2ray_Iran"
     )
 
     private val GITHUB_SOURCES = listOf(
