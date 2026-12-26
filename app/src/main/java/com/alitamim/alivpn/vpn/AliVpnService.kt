@@ -17,10 +17,13 @@ class AliVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.alitamim.alivpn.START"
         const val EXTRA_CONFIG = "config"
-        /** Another program (the MASQUE core) already listens on the SOCKS port, so do not start Xray. */
+        /** Another program (the MASQUE or Tor core) already listens on the SOCKS port, so do not start Xray. */
         const val EXTRA_SOCKS_ONLY = "socks_only"
+        /** Resolve domain names at the SOCKS server (needed for Tor, which cannot relay UDP DNS). */
+        const val EXTRA_MAPDNS = "mapdns"
         private const val TUN_ADDRESS = "10.10.14.1"
         private const val TUN_ADDRESS6 = "fc00::1"
+        private const val MAPDNS_ADDRESS = "198.18.0.2"
         private const val MTU = 1500
     }
 
@@ -37,11 +40,12 @@ class AliVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val config = intent?.getStringExtra(EXTRA_CONFIG)
         val socksOnly = intent?.getBooleanExtra(EXTRA_SOCKS_ONLY, false) == true
+        val mapDns = intent?.getBooleanExtra(EXTRA_MAPDNS, false) == true
         if (intent?.action != ACTION_START || (config == null && !socksOnly)) {
             stopSelf()
             return START_NOT_STICKY
         }
-        Thread { startEngine(config.orEmpty(), socksOnly) }.start()
+        Thread { startEngine(config.orEmpty(), socksOnly, mapDns) }.start()
         return START_NOT_STICKY
     }
 
@@ -53,7 +57,7 @@ class AliVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun startEngine(config: String, socksOnly: Boolean) {
+    private fun startEngine(config: String, socksOnly: Boolean, mapDns: Boolean) {
         try {
             stopEngine()
 
@@ -63,7 +67,7 @@ class AliVpnService : VpnService() {
             }
 
             val builder = Builder()
-                .setSession("AliVPN")
+                .setSession("Roghi")
                 .setMtu(MTU)
                 .addAddress(TUN_ADDRESS, 30)
                 .addRoute("0.0.0.0", 0)
@@ -71,10 +75,13 @@ class AliVpnService : VpnService() {
                 // and sites see the real (Iranian) address.
                 .addAddress(TUN_ADDRESS6, 126)
                 .addRoute("::", 0)
-                .addDnsServer("1.1.1.1")
-                .addDnsServer("8.8.8.8")
-                // The core's own sockets must not loop back into the tunnel.
-                .addDisallowedApplication(packageName)
+            if (mapDns) {
+                builder.addDnsServer(MAPDNS_ADDRESS)
+            } else {
+                builder.addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
+            }
+            // The core's own sockets must not loop back into the tunnel.
+            builder.addDisallowedApplication(packageName)
             val iface = builder.establish() ?: throw IllegalStateException("مجوز VPN داده نشده است")
             tun = iface
 
@@ -86,22 +93,33 @@ class AliVpnService : VpnService() {
             }
 
             val yaml = File(filesDir, "hev-socks5-tunnel.yaml")
-            yaml.writeText(
-                """
-                tunnel:
-                  mtu: $MTU
-                  ipv4: $TUN_ADDRESS
-                  ipv6: '$TUN_ADDRESS6'
-                socks5:
-                  port: ${XrayConfigBuilder.SOCKS_PORT}
-                  address: 127.0.0.1
-                  udp: 'udp'
-                misc:
-                  tcp-read-write-timeout: 300000
-                  udp-read-write-timeout: 60000
-                  log-level: warn
-                """.trimIndent() + "\n"
+            val lines = mutableListOf(
+                "tunnel:",
+                "  mtu: $MTU",
+                "  ipv4: $TUN_ADDRESS",
+                "  ipv6: '$TUN_ADDRESS6'",
+                "socks5:",
+                "  port: ${XrayConfigBuilder.SOCKS_PORT}",
+                "  address: 127.0.0.1",
+                "  udp: 'udp'",
+                "misc:",
+                "  tcp-read-write-timeout: 300000",
+                "  udp-read-write-timeout: 60000",
+                "  log-level: warn"
             )
+            if (mapDns) {
+                lines.addAll(
+                    listOf(
+                        "mapdns:",
+                        "  address: $MAPDNS_ADDRESS",
+                        "  port: 53",
+                        "  network: 100.64.0.0",
+                        "  netmask: 255.192.0.0",
+                        "  cache-size: 10000"
+                    )
+                )
+            }
+            yaml.writeText(lines.joinToString("\n") + "\n")
             if (!TProxyService.TProxyStartService(yaml.absolutePath, iface.fd)) {
                 throw IllegalStateException("تانل tun2socks راه‌اندازی نشد")
             }

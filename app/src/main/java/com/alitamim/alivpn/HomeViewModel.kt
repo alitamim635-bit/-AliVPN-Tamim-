@@ -6,8 +6,10 @@ import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alitamim.alivpn.core.ConfigRepository
+import com.alitamim.alivpn.core.GeoIp
 import com.alitamim.alivpn.core.ManualConfigStore
 import com.alitamim.alivpn.core.ServerTester
+import com.alitamim.alivpn.core.SubscriptionStore
 import com.alitamim.alivpn.core.VlessServer
 import com.alitamim.alivpn.core.VpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
@@ -84,7 +86,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val parts = ArrayList<String>()
         if (r.added.isNotEmpty()) parts.add("${r.added.size} کانفیگ ذخیره شد")
         if (r.duplicates > 0) parts.add("${r.duplicates} تکراری")
-        if (r.vmess > 0) parts.add("${r.vmess} لینک vmess پشتیبانی نمی‌شود")
         if (r.invalid > 0) parts.add("${r.invalid} لینک نامعتبر")
         return if (parts.isEmpty()) "لینک معتبر پیدا نشد" else parts.joinToString(" • ")
     }
@@ -130,8 +131,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             engine.stop()
             if (ranked.isEmpty()) {
-                val manual = ManualConfigStore.load(getApplication())
                 _ui.update { it.copy(phase = Phase.Searching, title = "در حال جستجوی بهترین سرور...") }
+                // Subscriptions are read again every time, so new configs arrive automatically.
+                if (SubscriptionStore.urls(getApplication()).isNotEmpty()) {
+                    log("در حال به‌روزرسانی اشتراک‌ها...", LogKind.Info)
+                    val fresh = SubscriptionStore.refreshAll(getApplication())
+                    if (fresh > 0) log("$fresh کانفیگ جدید از اشتراک اضافه شد", LogKind.Ok)
+                }
+                val manual = ManualConfigStore.load(getApplication())
                 if (manual.isNotEmpty()) log("${manual.size} کانفیگ دستی در ابتدای فهرست", LogKind.Ok)
                 log("دریافت کانفیگ‌ها از کانال‌های تلگرام...", LogKind.Info)
                 val servers = ConfigRepository.fetch()
@@ -148,6 +155,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     log("تست سرعت روی ۲۰ سرور (موج‌به‌موج)...", LogKind.Info)
                     auto = ServerTester.rank(servers) { done, total, alive ->
                         log("تست $done از $total • سالم: $alive", LogKind.Info)
+                    }
+                }
+                // Exit through the USA when possible: servers in the US go first (best ping first inside each group).
+                if (auto.isNotEmpty()) {
+                    val countries = GeoIp.countries(auto.map { it.first.host })
+                    val usFirst = auto.partition { countries[it.first.host] == "US" }
+                    if (usFirst.first.isNotEmpty()) {
+                        log("${usFirst.first.size} سرور آمریکا پیدا شد؛ اول آن‌ها امتحان می‌شوند", LogKind.Ok)
+                        auto = usFirst.first + usFirst.second
+                    } else {
+                        log("سرور آمریکایی پیدا نشد؛ سریع‌ترین سرور انتخاب می‌شود", LogKind.Warn)
                     }
                 }
                 // Manual configs go first (ping 0 = not tested), then the tested automatic ones.
