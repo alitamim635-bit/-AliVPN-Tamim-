@@ -12,9 +12,9 @@ android {
         applicationId = "tamimi.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.6.1"
-        manifestPlaceholders["appLabel"] = "tamimi"
+        versionCode = 11
+        versionName = "0.7.0"
+        manifestPlaceholders["appLabel"] = "Setayesh"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
@@ -23,7 +23,9 @@ android {
 
     buildTypes {
         debug {
-            manifestPlaceholders["appLabel"] = "tamimi"
+            // Separate id, so this build installs next to the older apps.
+            applicationIdSuffix = ".setayesh"
+            manifestPlaceholders["appLabel"] = "Setayesh"
         }
         release {
             isMinifyEnabled = false

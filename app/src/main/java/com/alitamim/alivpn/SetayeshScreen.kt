@@ -1,49 +1,49 @@
 package com.alitamim.alivpn
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alitamim.alivpn.core.SubscriptionFetcher
+import kotlinx.coroutines.launch
 
-private val Black = Color(0xFF0A0A0A)
-private val Card = Color(0xFF181818)
-private val Gold = Color(0xFFD4AF37)
-private val Grey = Color(0xFFA8A8A8)
+private val Sky = Brush.verticalGradient(listOf(Color(0xFF1B1147), Color(0xFF0B1E3F), Color(0xFF06121F)))
+private val Aqua = Color(0xFF2EE6D6)
+private val Pink = Color(0xFFFF5FA2)
+private val Soft = Color(0xFFB7C3E0)
+private val Glass = Color(0x1AFFFFFF)
 
 @Composable
 fun SetayeshScreen(vm: HomeViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var input by remember { mutableStateOf("") }
 
     val vpnPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) vm.toggle() else vm.permissionDenied()
@@ -57,98 +57,100 @@ fun SetayeshScreen(vm: HomeViewModel) {
 
     val connected = ui.phase == Phase.Connected
     val busy = ui.phase == Phase.Searching || ui.phase == Phase.Connecting
-    val configCount = ui.logs.lastOrNull { it.text.contains("کانفیگ دریافت شد") }
-        ?.text?.substringBefore(' ') ?: "0"
-    val ping = ui.logs.lastOrNull { it.text.contains("پینگ واقعی") }
-        ?.text?.substringAfterLast(' ') ?: "هنوز بررسی نشده"
+    val ring = Brush.linearGradient(if (connected) listOf(Aqua, Color(0xFF39FF88)) else listOf(Pink, Aqua))
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Black)
+            .background(Sky)
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 96.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("♛", color = Gold, fontSize = 48.sp)
-        Text("tamimi", color = Gold, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-        Text("اتصال امن، ساده و سریع", color = Grey, fontSize = 15.sp)
-        Spacer(Modifier.height(20.dp))
-        Text(
-            ui.logs.lastOrNull()?.text ?: "آماده اتصال",
-            color = Grey, fontSize = 12.sp, textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(32.dp))
+        Text("Setayesh", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
+        Text("خروجی ترجیحی: آمریکا 🇺🇸", color = Aqua, fontSize = 13.sp)
+        Spacer(Modifier.height(30.dp))
         Box(
             modifier = Modifier
-                .size(190.dp)
+                .size(210.dp)
                 .clip(CircleShape)
-                .background(Card)
+                .background(ring)
                 .clickable { vm.toggle() }
-                .padding(17.dp)
-                .background(Gold.copy(alpha = if (connected) 0.28f else 0.08f), CircleShape)
-                .border(2.dp, if (connected) Gold else Color.Transparent, CircleShape),
+                .padding(8.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF10173A)),
             contentAlignment = Alignment.Center
         ) {
-            Text("T", color = Gold, fontSize = 64.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("⏻", color = if (connected) Aqua else Color.White, fontSize = 62.sp)
+                Text(
+                    if (connected) "قطع اتصال" else if (busy) "لغو" else "وصل کن",
+                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
+                )
+            }
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(22.dp))
         Text(
-            if (ui.phase == Phase.Idle) "هنوز متصل نیستید" else ui.title,
-            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
+            if (ui.phase == Phase.Idle) "آماده اتصال" else ui.title,
+            color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(24.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Gold)
-                .clickable { vm.toggle() }
-                .padding(vertical = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                when {
-                    connected -> "قطع اتصال"
-                    busy -> "لغو"
-                    else -> "اتصال"
-                },
-                color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold
-            )
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(ui.logs.lastOrNull()?.text ?: "", color = Soft, fontSize = 12.sp, textAlign = TextAlign.Center)
         if (ui.canSwitch) {
-            Spacer(Modifier.height(12.dp))
             Text(
-                "سرور بعدی", color = Gold, fontSize = 15.sp,
-                modifier = Modifier.clickable { vm.nextServer() }.padding(8.dp)
+                "سرور بعدی ›", color = Pink, fontSize = 15.sp,
+                modifier = Modifier.clickable { vm.nextServer() }.padding(10.dp)
             )
         }
-        Spacer(Modifier.height(20.dp))
-        InfoRow("کانفیگ‌های دریافت‌شده", configCount)
+        Spacer(Modifier.height(24.dp))
+        Tile("＋ افزودن کانفیگ دستی", Aqua) { dialog = "افزودن کانفیگ دستی" }
         Spacer(Modifier.height(12.dp))
-        InfoRow("پینگ اتصال", ping)
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "سازنده: علی تمیمی غریب (میان آب)",
-            color = Gold, fontSize = 13.sp, textAlign = TextAlign.Center
+        Tile("＋ افزودن اشتراک", Pink) { dialog = "افزودن اشتراک" }
+    }
+
+    dialog?.let { title ->
+        AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(title) },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    placeholder = { Text("vless:// ، vmess:// ، ss:// ، trojan:// یا لینک اشتراک") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val value = input
+                    dialog = null
+                    scope.launch {
+                        val message = vm.addManual(SubscriptionFetcher.expand(value))
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        input = ""
+                    }
+                }) { Text("ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("بستن") } }
         )
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
+private fun Tile(label: String, accent: Color, onClick: () -> Unit) {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Card)
-            .padding(18.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+            .clip(RoundedCornerShape(28.dp))
+            .background(Glass)
+            .border(1.dp, accent, RoundedCornerShape(28.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 16.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Grey, fontSize = 14.sp)
-        Text(value, color = Color.White, fontSize = 14.sp)
+        Text(label, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
