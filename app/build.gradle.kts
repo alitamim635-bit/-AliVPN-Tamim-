@@ -12,9 +12,9 @@ android {
         applicationId = "sajedeh.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.9"
-        manifestPlaceholders["appLabel"] = "ساجده"
+        versionCode = 9
+        versionName = "0.6.0"
+        manifestPlaceholders["appLabel"] = "tamimi"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
@@ -23,7 +23,7 @@ android {
 
     buildTypes {
         debug {
-            manifestPlaceholders["appLabel"] = "ساجده"
+            manifestPlaceholders["appLabel"] = "tamimi"
         }
         release {
             isMinifyEnabled = false
