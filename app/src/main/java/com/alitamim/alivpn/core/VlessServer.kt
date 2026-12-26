@@ -5,9 +5,9 @@ import org.json.JSONObject
 import java.net.URLDecoder
 
 /**
- * One proxy server. Despite the name it holds vless, vmess, trojan and shadowsocks (ss) servers.
- * [uuid] is the VLESS/VMess id, the Trojan password or the Shadowsocks password.
- * For ss the cipher is in params["method"].
+ * One proxy server. Despite the name it holds vless, vmess, trojan, shadowsocks (ss), socks and http servers.
+ * [uuid] is the VLESS/VMess id, the Trojan password, the Shadowsocks password or the SOCKS/HTTP user name.
+ * For ss the cipher is in params["method"]; for socks/http the password is in params["pass"].
  */
 data class VlessServer(
     val uuid: String,
@@ -31,11 +31,33 @@ object VlessParser {
                 raw.startsWith("vmess://") -> parseVmess(raw)
                 raw.startsWith("trojan://") -> parseUri(raw, "trojan")
                 raw.startsWith("ss://") -> parseSs(raw)
+                raw.startsWith("socks5://") || raw.startsWith("socks://") -> parseProxy(raw, "socks")
+                raw.startsWith("http://") -> parseProxy(raw, "http")
                 else -> null
             }
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** socks5://user:pass@host:port or http://user:pass@host:port (user and password are optional). */
+    private fun parseProxy(raw: String, proto: String): VlessServer? {
+        var body = raw.substringAfter("://")
+        val hash = body.indexOf('#')
+        val name = if (hash >= 0) safeDecode(body.substring(hash + 1)) else ""
+        if (hash >= 0) body = body.substring(0, hash)
+        body = body.substringBefore('?').trimEnd('/')
+        val at = body.lastIndexOf('@')
+        val userInfo = if (at >= 0) body.substring(0, at) else ""
+        val hostPort = if (at >= 0) body.substring(at + 1) else body
+        val colon = hostPort.lastIndexOf(':')
+        if (colon < 0) return null
+        val host = hostPort.substring(0, colon).trim('[', ']')
+        val port = hostPort.substring(colon + 1).toInt()
+        if (host.isEmpty() || port !in 1..65535) return null
+        val user = plusSafeDecode(userInfo.substringBefore(':'))
+        val pass = plusSafeDecode(userInfo.substringAfter(':', ""))
+        return VlessServer(user, host, port, name, mapOf("pass" to pass), raw, proto)
     }
 
     /** vmess://BASE64(JSON) as written by v2rayN / v2rayNG. */

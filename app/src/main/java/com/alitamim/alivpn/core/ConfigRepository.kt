@@ -11,14 +11,21 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object ConfigRepository {
-    /** Public Telegram channels that publish free configs (read through the t.me/s web preview). */
+    /**
+     * Public Telegram channels read through the t.me/s web preview. Configs come from every channel;
+     * Telegram (MTProto) proxies are read from the same list by MtProxyRepository.
+     */
     val TELEGRAM_CHANNELS = listOf(
         "ConfigYab_FREE",
         "prrofile_purple",
         "V2ray_Alpha",
+        "vaslshoo_vpn",
         "Alpha_V2ray_Group",
         "Alpha_V2ray_Iran",
         "ProxyMtAlpha",
+        "mtpproxyirani",
+        "proxymtprotoir",
+        "TProxyRU",
         "isubvpn",
         "Mehxray",
         "persianvpnhub"
@@ -84,12 +91,13 @@ object ConfigRepository {
             "ss" -> s.uuid.isNotEmpty() && p["method"] in SS_METHODS
             "trojan" -> s.uuid.isNotEmpty() && transportOk(p, "tls")
             "vmess" -> s.uuid.length == 36 && transportOk(p, "none")
-            else -> {
+            "vless" -> {
                 if (s.uuid.length != 36) return false
                 val enc = p["encryption"]
                 if (enc != null && enc != "none") return false
                 transportOk(p, "none")
             }
+            else -> false
         }
     }
 

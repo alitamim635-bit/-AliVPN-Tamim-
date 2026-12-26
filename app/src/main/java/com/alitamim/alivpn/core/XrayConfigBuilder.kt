@@ -3,7 +3,7 @@ package com.alitamim.alivpn.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / vmess / trojan / shadowsocks outbound). */
+/** Builds an Xray-core JSON config (SOCKS inbound on 127.0.0.1:10808 -> vless / vmess / trojan / shadowsocks / socks / http outbound). */
 object XrayConfigBuilder {
     const val SOCKS_PORT = 10808
 
@@ -12,6 +12,7 @@ object XrayConfigBuilder {
             "ss" -> shadowsocks(s)
             "trojan" -> trojan(s)
             "vmess" -> vmess(s)
+            "socks", "http" -> plainProxy(s)
             else -> vless(s)
         }
 
@@ -51,6 +52,24 @@ object XrayConfigBuilder {
                     .put(fragment)
             )
             .toString()
+    }
+
+    /** A plain SOCKS5 or HTTP proxy, with or without a user name and password. */
+    private fun plainProxy(s: VlessServer): JSONObject {
+        val server = JSONObject()
+            .put("address", s.host)
+            .put("port", s.port)
+        if (s.uuid.isNotEmpty()) {
+            server.put(
+                "users", JSONArray().put(
+                    JSONObject().put("user", s.uuid).put("pass", s.params["pass"] ?: "")
+                )
+            )
+        }
+        return JSONObject()
+            .put("tag", "proxy")
+            .put("protocol", s.proto)
+            .put("settings", JSONObject().put("servers", JSONArray().put(server)))
     }
 
     private fun vless(s: VlessServer): JSONObject {
