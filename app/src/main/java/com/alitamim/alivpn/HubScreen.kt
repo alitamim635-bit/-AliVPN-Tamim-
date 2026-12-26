@@ -27,13 +27,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.alitamim.alivpn.vpn.VpnController
 import com.alitamim.alivpn.vpn.VpnStatus
 
-private val TabNames = listOf("جبل تمیمی", "ستایش", "ساجده", "علی VPN")
+private val TabNames = listOf("جبل تمیمی", "ستایش", "ساجده", "علی VPN", "کلادفلر")
 
-/** One app with the four earlier designs as tabs. The screens themselves are unchanged. */
+/** One app with the four earlier designs as tabs, plus the Cloudflare tab. */
 @Composable
 fun HubScreen() {
     val homeVm: HomeViewModel = viewModel()
     val jabalVm: JabalViewModel = viewModel()
+    val cloudVm: CloudflareViewModel = viewModel()
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(0) }
 
@@ -47,11 +48,12 @@ fun HubScreen() {
                     ManualConfigOverlay(homeVm)
                     MtProxyOverlay()
                 }
-                else -> {
+                3 -> {
                     HomeScreen(homeVm)
                     ManualConfigOverlay(homeVm)
                     MtProxyOverlay()
                 }
+                else -> CloudflareScreen(cloudVm)
             }
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -59,16 +61,17 @@ fun HubScreen() {
                 Text(
                     name,
                     color = if (index == tab) Color(0xFFD4AF37) else Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (index == tab) FontWeight.Bold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .weight(1f)
                         .clickable {
-                            // Two view models share one VPN service: switch only while disconnected.
+                            // The tabs share one VPN service: switch only while disconnected.
                             val phase = homeVm.ui.value.phase
                             val status = VpnController.status.value
                             val busy = jabalVm.isActive() ||
+                                cloudVm.isActive() ||
                                 phase == Phase.Searching ||
                                 phase == Phase.Connecting ||
                                 phase == Phase.Connected ||
