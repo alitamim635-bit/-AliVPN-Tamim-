@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "sajedeh.vpn"
+        applicationId = "tamimi.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.0"
+        versionCode = 10
+        versionName = "0.6.1"
         manifestPlaceholders["appLabel"] = "tamimi"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
