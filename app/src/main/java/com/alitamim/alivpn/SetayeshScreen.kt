@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 private val Sky = Brush.verticalGradient(listOf(Color(0xFF1B1147), Color(0xFF0B1E3F), Color(0xFF06121F)))
 private val Aqua = Color(0xFF2EE6D6)
 private val Pink = Color(0xFFFF5FA2)
+private val Sun = Color(0xFFFFC857)
 private val Soft = Color(0xFFB7C3E0)
 private val Glass = Color(0x1AFFFFFF)
 
@@ -44,6 +45,14 @@ fun SetayeshScreen(vm: HomeViewModel) {
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
+    var proxyDialog by remember { mutableStateOf(false) }
+    var proxy by remember { mutableStateOf("") }
+
+    fun saveProxy(scheme: String) {
+        val address = proxy.trim().substringAfter("://")
+        proxyDialog = false
+        Toast.makeText(context, vm.addManual("$scheme://$address"), Toast.LENGTH_LONG).show()
+    }
 
     val vpnPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) vm.toggle() else vm.permissionDenied()
@@ -107,6 +116,8 @@ fun SetayeshScreen(vm: HomeViewModel) {
         Spacer(Modifier.height(24.dp))
         Tile("＋ افزودن کانفیگ دستی", Aqua) { dialog = "افزودن کانفیگ دستی" }
         Spacer(Modifier.height(12.dp))
+        Tile("＋ پروکسی دستی (همه برنامه‌ها)", Sun) { proxyDialog = true }
+        Spacer(Modifier.height(12.dp))
         Tile("＋ افزودن اشتراک", Pink) { dialog = "افزودن اشتراک" }
     }
 
@@ -135,6 +146,23 @@ fun SetayeshScreen(vm: HomeViewModel) {
                 }) { Text("ذخیره") }
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("بستن") } }
+        )
+    }
+
+    if (proxyDialog) {
+        AlertDialog(
+            onDismissRequest = { proxyDialog = false },
+            title = { Text("پروکسی دستی") },
+            text = {
+                OutlinedTextField(
+                    value = proxy,
+                    onValueChange = { proxy = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("host:port یا user:pass@host:port") }
+                )
+            },
+            confirmButton = { TextButton(onClick = { saveProxy("socks") }) { Text("ذخیره SOCKS5") } },
+            dismissButton = { TextButton(onClick = { saveProxy("httpproxy") }) { Text("ذخیره HTTP") } }
         )
     }
 }

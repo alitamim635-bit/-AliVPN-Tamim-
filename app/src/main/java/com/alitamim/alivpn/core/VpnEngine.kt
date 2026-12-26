@@ -18,7 +18,7 @@ interface VpnEngine {
 /** Starts [AliVpnService] (Xray-core + hev-socks5-tunnel) and waits until it is up or failed. */
 class XrayVpnEngine(private val context: Context) : VpnEngine {
     override suspend fun start(server: VlessServer): Result<Unit> {
-        val json = XrayConfigBuilder.build(server)
+        val json = if (ProxyLink.handles(server)) ProxyLink.build(server) else XrayConfigBuilder.build(server)
         VpnController.status.value = VpnStatus.Starting
         val intent = Intent(context, AliVpnService::class.java)
             .setAction(AliVpnService.ACTION_START)

@@ -6,7 +6,7 @@ import android.content.Context
 object ManualConfigStore {
     private const val PREFS = "manual_configs"
     private const val KEY = "links"
-    private val TOKEN = Regex("(?i)(?:vless|vmess|trojan|ss)://.*?(?=(?:vless|vmess|trojan|ss)://|[\\s<>'\\u00A0\\uFFFC]|$)")
+    private val TOKEN = Regex("(?i)(?:vless|vmess|trojan|socks|httpproxy|ss)://.*?(?=(?:vless|vmess|trojan|socks|httpproxy|ss)://|[\\s<>'\\u00A0\\uFFFC]|$)")
 
     data class AddResult(
         val added: List<VlessServer>,
@@ -15,13 +15,15 @@ object ManualConfigStore {
         val vmess: Int
     )
 
+    private fun parse(link: String): VlessServer? = ProxyLink.parse(link) ?: VlessParser.parse(link)
+
     fun load(context: Context): List<VlessServer> =
-        rawLinks(context).mapNotNull { VlessParser.parse(it) }
+        rawLinks(context).mapNotNull { parse(it) }
 
     /** Adds every supported link found in [text], including links pasted without line breaks. */
     fun add(context: Context, text: String): AddResult {
         val links = rawLinks(context).toMutableList()
-        val keys = links.mapNotNull { VlessParser.parse(it)?.key }.toMutableSet()
+        val keys = links.mapNotNull { parse(it)?.key }.toMutableSet()
         val added = ArrayList<VlessServer>()
         var duplicates = 0
         var invalid = 0
@@ -29,7 +31,7 @@ object ManualConfigStore {
 
         for (match in TOKEN.findAll(text)) {
             val link = match.value.trimEnd(',', ';', '"', '\'')
-            val server = VlessParser.parse(link)
+            val server = parse(link)
             if (server == null) {
                 invalid++
                 continue
