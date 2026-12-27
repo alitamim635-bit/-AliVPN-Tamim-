@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon: a friendly dog head (two ears and a round face) with a power symbol, on sea blue. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- rounded sea-blue square -->
+    <path
+        android:fillColor="#06425F"
+        android:pathData="M24,0h60a24,24 0 0 1 24,24v60a24,24 0 0 1 -24,24h-60a24,24 0 0 1 -24,-24v-60a24,24 0 0 1 24,-24z" />
+
+    <!-- soft light patch in the corner -->
+    <path
+        android:fillColor="#0A6A8E"
+        android:pathData="M0,60a48,48 0 0 0 48,48h-24a24,24 0 0 1 -24,-24z" />
+
+    <!-- ears -->
+    <path
+        android:fillColor="#0E86A8"
+        android:pathData="M24,42L28,12L52,28Z" />
+    <path
+        android:fillColor="#0E86A8"
+        android:pathData="M84,42L80,12L56,28Z" />
+    <path
+        android:fillColor="#7CFFCB"
+        android:pathData="M30,36L32,20L44,29Z" />
+    <path
+        android:fillColor="#7CFFCB"
+        android:pathData="M78,36L76,20L64,29Z" />
+
+    <!-- face -->
+    <path
+        android:fillColor="#12A3B5"
+        android:pathData="M18,62a36,36 0 1 0 72,0a36,36 0 1 0 -72,0z" />
+
+    <!-- power symbol -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M54,46L54,62" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M43,52A15,15 0 1,0 65,52" />
+</vector>
