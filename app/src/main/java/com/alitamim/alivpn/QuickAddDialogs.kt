@@ -97,12 +97,12 @@ fun QuickActions(mode: JabalMode) {
                     SubscriptionStore.addUrl(context, url)
                     Toast.makeText(context, "در حال دریافت اشتراک…", Toast.LENGTH_SHORT).show()
                     scope.launch {
-                        val n = runCatching { SubscriptionStore.import(context, url) }
-                        Toast.makeText(
-                            context,
-                            n.fold({ "$it کانفیگ جدید از اشتراک اضافه شد" }, { "دریافت اشتراک ناموفق بود" }),
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val result = runCatching { SubscriptionStore.importUrl(context, url) }
+                        val message = result.fold(
+                            { count -> "$count کانفیگ جدید از اشتراک اضافه شد" },
+                            { "دریافت اشتراک ناموفق بود" }
+                        )
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                     true
                 }
