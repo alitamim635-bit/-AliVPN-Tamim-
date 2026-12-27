@@ -1,6 +1,9 @@
 package com.alitamim.alivpn
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -49,9 +52,25 @@ object ManualProxy {
         return json.toString()
     }
 
-    /** Blocking; call from a worker thread. */
+    /** Blocking. If the manual proxy fails, the automatic servers are used instead of turning off. */
     fun connect(context: Context, link: String): Boolean {
-        val config = config(link)
+        if (start(context, config(link))) return true
+        Thread.sleep(1500)
+        val ok = VlessFallback.connect(context) {}
+        if (ok) {
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(
+                    context.applicationContext,
+                    "پروکسی دستی وصل نشد؛ با سرور خودکار وصل شد",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        return ok
+    }
+
+    /** Blocking; starts the tunnel with [config] and stops it again if no traffic passes. */
+    fun start(context: Context, config: String): Boolean {
         val prefs = context.getSharedPreferences(AliVpnService.PREFS, Context.MODE_PRIVATE)
         prefs.edit().remove(AliVpnService.KEY_STATE).commit()
         AliVpnService.start(context.applicationContext, config)
@@ -64,7 +83,8 @@ object ManualProxy {
         }
         var ok = false
         if (state == AliVpnService.STATE_CONNECTED) {
-            Thread.sleep(1500)
+            // A server group needs a moment to test its members.
+            Thread.sleep(3000)
             ok = runBlocking { AliSoftEtherConnector.verifyInternet() }
         }
         if (!ok) VlessFallback.stop(context)

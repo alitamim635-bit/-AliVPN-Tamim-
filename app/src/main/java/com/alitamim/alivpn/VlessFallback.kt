@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -14,7 +15,7 @@ import java.net.URLDecoder
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-/** Auto mode: fresh configs from the subscription and Telegram channels, US-labelled first, then lowest ping. Blocking. */
+/** Auto mode: fresh configs from the subscription and Telegram channels, US first, then lowest ping. Blocking. */
 object VlessFallback {
     private const val BUILT_IN = "vless://d7512e67-7494-45a6-81c4-c22c8c27a198@snnsjsowowiwueieyeye.sobu.ir:61968?type=tcp&security=reality&pbk=htyVgciSMgmyB0b7ZQFBFI2CEI8FfoDJc-58F-l9yHU&fp=chrome&sni=www.action.com&sid=6fdfe813434bbca4#%40isubvpn"
     private val extra = listOf(
@@ -25,14 +26,23 @@ object VlessFallback {
         "vless://cabbfe13-038b-4dbb-9c45-5079c829abfa@www.speedtest.org:8080?path=%2F&encryption=none&host=tr-cd.sublink-vip2.com&type=ws"
     )
     private const val SUBSCRIPTION = "https://vip.zyra.qzz.io/eoi267ee"
-    private val channels = listOf("nitruStore", "persianvpnhub", "tik7net_vpn", "isubvpn", "Mehxray")
+    private val usSubscriptions = listOf(
+        "https://raw.githubusercontent.com/AmirVoid12/Free-Configs/main/countries/IPv4/US.txt",
+        "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-US.txt"
+    )
+    private val channels = listOf("nitruStore", "persianvpnhub", "tik7net_vpn", "isubvpn", "Mehxray", "Napsternetvirani")
     private val link = Regex("(vless|vmess|trojan|ss)://[^\\s<>\"']{20,2000}")
     private val usName = Regex("🇺🇸|\\bUSA?\\b|United States|America|آمریکا")
+    private val ssMethods = setOf(
+        "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
+        "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
+    )
 
     fun connect(context: Context, onTry: (String) -> Unit): Boolean {
-        onTry("در حال دریافت کانفیگ‌های تازه از تلگرام…")
+        onTry("در حال دریافت کانفیگ‌های تازه…")
         val cache = context.getSharedPreferences("channel_cache", Context.MODE_PRIVATE)
-        var links = (subscription() + channels.flatMap { fetch(it) }).distinct()
+        val us = usSubscriptions.flatMap { subscription(it) }.toSet()
+        var links = (us + subscription(SUBSCRIPTION) + channels.flatMap { fetch(it) }).distinct()
         if (links.isEmpty()) {
             links = cache.getString("links", "").orEmpty().lines().filter { it.isNotBlank() }
         } else {
@@ -41,23 +51,70 @@ object VlessFallback {
 
         onTry("در حال سنجش پینگ ${links.size} کانفیگ…")
         val pool = Executors.newFixedThreadPool(8)
-        val ranked = try {
+        val alive = try {
             pool.invokeAll(links.map { uri -> Callable { uri to ping(uri) } })
                 .map { it.get() }
                 .filter { it.second != null }
-                .sortedWith(compareBy<Pair<String, Long?>> { !isUs(it.first) }.thenBy { it.second })
-                .take(8)
+                .sortedWith(
+                    compareBy<Pair<String, Long?>> { !(it.first in us || isUs(it.first)) }.thenBy { it.second }
+                )
         } finally {
             pool.shutdown()
         }
 
+        // A group of servers: sing-box keeps testing them and moves off a dead one by itself.
+        val usAlive = alive.filter { it.first in us || isUs(it.first) }
+        val members = (if (usAlive.size >= 3) usAlive else alive)
+            .map { it.first }
+            .filter { usable(it) }
+            .take(8)
+        if (members.size > 1) {
+            onTry("اتصال به گروهی از ${members.size} سرور…")
+            val ok = runCatching { ManualProxy.start(context, groupConfig(members)) }.getOrDefault(false)
+            if (ok) return true
+            Thread.sleep(1500)
+        }
+
+        val ranked = alive.take(8)
         ranked.forEachIndexed { i, (uri, ms) ->
-            val country = if (isUs(uri)) "آمریکا، " else ""
+            val country = if (uri in us || isUs(uri)) "آمریکا، " else ""
             onTry("آزمایش کانفیگ ${i + 1} از ${ranked.size} ($country$ms ms)…")
             if (tryUri(context, uri)) return true
         }
         onTry("در حال آزمایش کانفیگ‌های ثابت…")
         return (listOf(BUILT_IN) + extra).any { tryUri(context, it) }
+    }
+
+    private fun outbound(uri: String): JSONObject =
+        SingBoxConfigBuilder.buildOutbound(
+            CandidateProfile("manual", uri.substringBefore("://").lowercase(), "", 0, uri)
+        )
+
+    /** One bad outbound would break the whole group, so leave out anything doubtful. */
+    private fun usable(uri: String): Boolean = runCatching {
+        val out = outbound(uri)
+        out.optString("type") != "shadowsocks" || out.getString("method") in ssMethods
+    }.getOrDefault(false)
+
+    private fun groupConfig(members: List<String>): String {
+        val json = JSONObject(ManualProxy.config(members.first()))
+        val tags = JSONArray()
+        val outbounds = JSONArray()
+        members.forEachIndexed { i, uri ->
+            tags.put("server-$i")
+            outbounds.put(outbound(uri).put("tag", "server-$i"))
+        }
+        outbounds.put(
+            JSONObject()
+                .put("type", "urltest")
+                .put("tag", "proxy")
+                .put("outbounds", tags)
+                .put("url", "https://www.gstatic.com/generate_204")
+                .put("interval", "1m")
+                .put("tolerance", 150)
+        )
+        outbounds.put(JSONObject().put("type", "direct").put("tag", "direct"))
+        return json.put("outbounds", outbounds).toString()
     }
 
     private fun isUs(uri: String): Boolean {
@@ -97,8 +154,8 @@ object VlessFallback {
     }.getOrDefault(emptyList())
 
     /** Subscription links may be plain text or base64. */
-    private fun subscription(): List<String> = runCatching {
-        val c = URL(SUBSCRIPTION).openConnection() as HttpURLConnection
+    private fun subscription(url: String): List<String> = runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
         c.readTimeout = 8_000
         try {
@@ -111,7 +168,7 @@ object VlessFallback {
     }.getOrDefault(emptyList())
 
     private fun tryUri(context: Context, uri: String): Boolean {
-        val ok = runCatching { ManualProxy.connect(context, uri) }.getOrDefault(false)
+        val ok = runCatching { ManualProxy.start(context, ManualProxy.config(uri)) }.getOrDefault(false)
         if (!ok) Thread.sleep(1500)
         return ok
     }
