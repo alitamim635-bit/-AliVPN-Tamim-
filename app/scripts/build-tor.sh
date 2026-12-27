@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Collects the pieces of the Tor mode for Android arm64 into the given jniLibs folder:
 #   libtor.so        the tor program, taken from the Guardian Project "tor-android" library
+#   geoip, geoip6    country databases (from the same library), copied to src/main/assets/tor
+#                    so that Tor can be told to exit through the USA
 #   liblyrebird.so   obfs4 bridge transport   (built from source with Go)
 #   libsnowflake.so  snowflake bridge transport (built from source with Go)
 #   libwebtunnel.so  webtunnel bridge transport (built from source with Go)
@@ -17,8 +19,9 @@ if [ -z "$DEST" ]; then
   exit 0
 fi
 mkdir -p "$DEST"
+ASSETS="$(cd "$DEST/../.." && pwd)/assets/tor"
 
-# 1) tor program from the tor-android AAR (a .aar is a zip file)
+# 1) tor program (and the geoip files) from the tor-android AAR (a .aar is a zip file)
 if [ ! -f "$DEST/libtor.so" ]; then
   for REPO in "https://repo1.maven.org/maven2" "https://raw.githubusercontent.com/guardianproject/gpmaven/master"; do
     META="$WORK/maven-metadata.xml"
@@ -31,10 +34,18 @@ if [ ! -f "$DEST/libtor.so" ]; then
     echo "tor-android version: $VER ($REPO)"
     curl -fsSL --max-time 300 "$REPO/info/guardianproject/tor-android/$VER/tor-android-$VER.aar" -o "$WORK/tor.aar" || continue
     mkdir -p "$WORK/aar"
-    unzip -o -q "$WORK/tor.aar" 'jni/arm64-v8a/*' -d "$WORK/aar" || continue
+    unzip -o -q "$WORK/tor.aar" -d "$WORK/aar" || continue
     if [ -f "$WORK/aar/jni/arm64-v8a/libtor.so" ]; then
       cp "$WORK/aar/jni/arm64-v8a/libtor.so" "$DEST/libtor.so"
       echo "libtor.so ready"
+      mkdir -p "$ASSETS"
+      for G in geoip geoip6; do
+        F="$(find "$WORK/aar" -type f -name "$G" | head -n1)"
+        if [ -n "$F" ]; then
+          cp "$F" "$ASSETS/$G"
+          echo "$G ready"
+        fi
+      done
       break
     fi
   done
