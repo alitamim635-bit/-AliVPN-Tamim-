@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,7 @@ import java.util.concurrent.Executors
 private val Muted = Color(0xFF737987)
 private val Green = Color(0xFF20C997)
 private val Gold = Color(0xFFE0A52B)
-private const val TELEGRAM_URL = "https://t.me/isubvpn"
+private const val TELEGRAM_URL = "https://t.me/nitruStore"
 
 class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -178,8 +180,9 @@ class MainActivity : ComponentActivity() {
                     serverLabel.value = chosen?.let { "${it.country} • ${it.ip}" } ?: "—"
                     serverStatus.value = "فهرست به‌روز شد"
                     if (!busy.value && status.value != "connected") message.value = "آماده اتصال"
-                }.onFailure { e ->
-                    serverStatus.value = e.message ?: "دریافت فهرست سرورها ناموفق بود"
+                }.onFailure {
+                    serverStatus.value = "VPN Gate در این شبکه در دسترس نیست؛ اتصال با کانفیگ‌ها انجام می‌شود"
+                    if (!busy.value && status.value != "connected") message.value = "آماده اتصال"
                 }
             }
         }
@@ -306,11 +309,11 @@ private fun AliVpnHome(
         val screenHeight = maxHeight
         Image(
             painter = painterResource(id = R.drawable.alivpn_background),
-            contentDescription = "پس‌زمینه AliVPN",
+            contentDescription = "پس‌زمینه ابوجبل",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
-        Box(Modifier.fillMaxSize().background(Color(0xCC050812)))
+        Box(Modifier.fillMaxSize().background(Color(0xD94A0620)))
         Column(
             modifier = Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -322,10 +325,17 @@ private fun AliVpnHome(
             Box(
                 modifier = Modifier
                     .border(1.dp, Gold, RoundedCornerShape(40.dp))
-                    .background(Color(0xFF101522), RoundedCornerShape(40.dp))
+                    .background(Color(0xFF3A0518), RoundedCornerShape(40.dp))
                     .padding(horizontal = 22.dp, vertical = 13.dp)
             ) {
-                Text("AliVPN • ${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "✦ ابوجبل ✦",
+                    style = TextStyle(
+                        brush = Brush.horizontalGradient(listOf(Color(0xFFFFE08A), Color(0xFFFF6B9A), Color(0xFFFFE08A))),
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
@@ -361,7 +371,7 @@ private fun AliVpnHome(
                 Text("⚙ تنظیمات و انتخاب سرور", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !isBusy) { openSettings() })
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "⚙ پروکسی دستی",
+                    "⚙ کانفیگ و پروکسی دستی",
                     color = Gold,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -386,7 +396,7 @@ private fun AliVpnHome(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "✈ کانال تلگرام @isubvpn",
+                    "✈ کانال تلگرام @nitruStore",
                     color = Green,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
