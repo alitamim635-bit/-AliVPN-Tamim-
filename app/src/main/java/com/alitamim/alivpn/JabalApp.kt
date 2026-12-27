@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 /**
  * Connects the home screen to the engines.
  * WireGuard (WARP), MASQUE (WARP over QUIC) and Tor run from here; Xray opens the config screen
- * (HomeScreen). The Psiphon page is still in the project but its chip is not enabled.
+ * (HomeScreen); Lantern opens its official app.
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
@@ -55,7 +55,7 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.MASQUE, JabalMode.TOR, JabalMode.XRAY)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.MASQUE, JabalMode.LANTERN, JabalMode.TOR, JabalMode.XRAY)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
@@ -103,33 +103,33 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** The launch intent of the installed official Psiphon app, or null if it is not installed. */
-private fun psiphonIntent(context: Context): Intent? {
+/** Official app of the Lantern VPN. */
+private val LANTERN_PACKAGES = listOf("org.getlantern.lantern")
+
+private fun externalIntent(context: Context, packages: List<String>): Intent? {
     val pm = context.packageManager
-    return listOf("com.psiphon3.subscription", "com.psiphon3")
-        .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+    return packages.firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
 }
 
-/** Turns off this app's VPN and opens Psiphon. Does nothing to our VPN if Psiphon is not installed. */
-private fun switchToPsiphon(context: Context, vm: JabalViewModel) {
-    val intent = psiphonIntent(context)
+/** Turns off this app's VPN and opens the other VPN app. Our VPN stays on if that app is not installed. */
+private fun switchToApp(context: Context, vm: JabalViewModel, packages: List<String>, name: String) {
+    val intent = externalIntent(context, packages)
     if (intent == null) {
-        Toast.makeText(context, "اپ Psiphon نصب نیست؛ ابتدا دانلود کنید", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "اپ $name نصب نیست؛ ابتدا دانلود کنید", Toast.LENGTH_LONG).show()
         return
     }
     vm.stopAll()
     try {
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "باز کردن Psiphon ناموفق بود", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "باز کردن $name ناموفق بود", Toast.LENGTH_LONG).show()
     }
 }
 
-private fun openPsiphonDownload(context: Context) {
+private fun openDownload(context: Context, url: String) {
     try {
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://psiphon.ca/en/download.html"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     } catch (e: Exception) {
         Toast.makeText(context, "مرورگری برای باز کردن لینک پیدا نشد", Toast.LENGTH_LONG).show()
@@ -142,7 +142,7 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     val connected by vm.connected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var showXray by remember { mutableStateOf(false) }
-    var showPsiphon by remember { mutableStateOf(false) }
+    var showLantern by remember { mutableStateOf(false) }
     // The mode the user tapped before the system VPN permission dialog appeared.
     var pendingMode by remember { mutableStateOf(JabalMode.WIREGUARD) }
 
@@ -161,12 +161,13 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
             ManualConfigOverlay(homeVm)
             MtProxyOverlay()
         }
-    } else if (showPsiphon) {
-        BackHandler { showPsiphon = false }
-        PsiphonScreen(
-            onOpen = { switchToPsiphon(context, vm) },
-            onDownload = { openPsiphonDownload(context) },
-            onBack = { showPsiphon = false }
+    } else if (showLantern) {
+        BackHandler { showLantern = false }
+        ExternalAppScreen(
+            appName = "Lantern",
+            onOpen = { switchToApp(context, vm, LANTERN_PACKAGES, "Lantern") },
+            onDownload = { openDownload(context, "https://lantern.io/download") },
+            onBack = { showLantern = false }
         )
     } else {
         JabalHomeScreen(
@@ -176,7 +177,7 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
             onConnectToggle = { mode ->
                 when (mode) {
                     JabalMode.XRAY -> showXray = true
-                    JabalMode.PSIPHON -> showPsiphon = true
+                    JabalMode.LANTERN -> showLantern = true
                     else -> {
                         pendingMode = mode
                         val intent = if (vm.isActive() || vm.isSearching()) null else vm.permissionIntent()

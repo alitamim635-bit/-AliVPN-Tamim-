@@ -40,12 +40,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Connection modes. See JABAL_VPN.md. */
+/** Connection modes. LANTERN and the old PSIPHON page open the official apps of those VPNs. */
 enum class JabalMode(val label: String) {
     WIREGUARD("WireGuard"),
     WOW("WoW"),
     MASQUE("MASQUE"),
-    PSIPHON("Psiphon"),
+    LANTERN("Lantern"),
     TOR("Tor"),
     XRAY("Xray")
 }

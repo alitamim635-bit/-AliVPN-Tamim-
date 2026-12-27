@@ -3,11 +3,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries>
+        <package android:name="org.getlantern.lantern" />
         <package android:name="com.psiphon3" />
         <package android:name="com.psiphon3.subscription" />
     </queries>
     <application
         android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
         android:label="Roghi کوچولو"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
