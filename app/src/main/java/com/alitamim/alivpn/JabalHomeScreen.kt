@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,7 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Connection modes planned for Jabal VPN. See JABAL_VPN.md. */
+/** Connection modes. See JABAL_VPN.md. */
 enum class JabalMode(val label: String) {
     WIREGUARD("WireGuard"),
     WOW("WoW"),
@@ -49,88 +50,81 @@ enum class JabalMode(val label: String) {
     XRAY("Xray")
 }
 
-private val Cyan = Color(0xFF3DE0D0)
-private val Navy = Color(0xFF0A1420)
+private val Mint = Color(0xFF7CFFCB)
+private val Deep = Color(0xFF06425F)
 
 /** App name shown on the main screen. */
-private const val APP_TITLE = "jabaltamim"
+private const val APP_TITLE = "Roghi کوچولو"
 
 /**
- * Jabal VPN home screen (UI only).
+ * Home screen: sea-blue background, a big round photo as the connect button, quick buttons
+ * (manual config, manual proxy, subscription) and the mode chips.
  *
- * The background image is read from res/drawable/bg_home.jpg. If the file is not
- * there yet the screen falls back to a plain dark background, so the build never breaks.
+ * The photo is read from res/drawable/roghi.jpg. Without that file the screen shows a plain power button,
+ * so the build never breaks.
  *
- * [readyModes] lists modes whose engine is actually implemented. Tapping connect on a
- * mode that is not in this set shows a message instead of faking a connection.
- *
- * [statusMessage] (for example "trying route 3 of 16" or an error) replaces the status line
- * under the button, so it never covers the mode chips.
+ * [readyModes] lists modes whose engine is implemented. Tapping connect on another mode shows a message.
+ * [statusMessage] (progress or an error) replaces the status line under the button.
+ * [quickActions] is drawn under the status line and gets the selected mode.
  */
 @Composable
 fun JabalHomeScreen(
     readyModes: Set<JabalMode> = emptySet(),
     connected: Boolean = false,
     statusMessage: String? = null,
-    onConnectToggle: (JabalMode) -> Unit = {}
+    onConnectToggle: (JabalMode) -> Unit = {},
+    quickActions: @Composable (JabalMode) -> Unit = {}
 ) {
     var selected by remember { mutableStateOf(JabalMode.WIREGUARD) }
     var notice by remember { mutableStateOf<String?>(null) }
     // While a message is shown the tunnel is still being tested, so do not show "connected" yet.
     val live = connected && statusMessage == null
 
-    Box(Modifier.fillMaxSize().background(Navy)) {
-        JabalBackground()
-
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF04364F), Color(0xFF0A6A8E), Color(0xFF12A3B5)))
+        )
+    ) {
         Column(
-            modifier = Modifier.fillMaxSize().statusBarsPadding().padding(20.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(APP_TITLE, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text("فیلترشکن رایگان و متن‌باز", color = Cyan, fontSize = 15.sp)
+            Text(APP_TITLE, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text("فیلترشکن رایگان", color = Color(0xFFB8F1F5), fontSize = 14.sp)
 
             Spacer(Modifier.weight(1f))
 
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .clip(CircleShape)
-                    .background(Navy.copy(alpha = 0.7f))
-                    .border(3.dp, if (live) Cyan else Color.White.copy(alpha = 0.5f), CircleShape)
-                    .clickable {
-                        if (selected in readyModes) {
-                            notice = null
-                            onConnectToggle(selected)
-                        } else {
-                            notice = "حالت ${selected.label} هنوز آماده نیست"
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.PowerSettingsNew,
-                    contentDescription = "اتصال",
-                    tint = if (live) Cyan else Color.White,
-                    modifier = Modifier.size(56.dp)
-                )
+            Hero(live = live) {
+                if (selected in readyModes) {
+                    notice = null
+                    onConnectToggle(selected)
+                } else {
+                    notice = "حالت ${selected.label} هنوز آماده نیست"
+                }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             val line = notice ?: statusMessage
             Text(
                 text = line ?: if (live) "متصل شد" else "برای اتصال لمس کنید",
-                color = if (line != null) Color(0xFFFFB74D) else Color.White,
+                color = if (line != null) Color(0xFFFFD27A) else Color.White,
                 fontSize = 15.sp,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(18.dp))
+            quickActions(selected)
+            Spacer(Modifier.height(14.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Navy.copy(alpha = 0.75f))
+                    .background(Deep.copy(alpha = 0.55f))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -158,6 +152,59 @@ fun JabalHomeScreen(
     }
 }
 
+/** The round photo that is also the connect button. */
+@Composable
+private fun Hero(live: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val resId = remember { context.resources.getIdentifier("roghi", "drawable", context.packageName) }
+    val ring = if (live) Mint else Color.White.copy(alpha = 0.6f)
+
+    Box(Modifier.size(236.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(224.dp)
+                .clip(CircleShape)
+                .background(Deep)
+                .border(5.dp, ring, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (resId != 0) {
+                Image(
+                    painter = painterResource(resId),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(
+                    Icons.Filled.PowerSettingsNew,
+                    contentDescription = "اتصال",
+                    tint = ring,
+                    modifier = Modifier.size(96.dp)
+                )
+            }
+        }
+        if (resId != 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(Deep)
+                    .border(3.dp, ring, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.PowerSettingsNew,
+                    contentDescription = "اتصال",
+                    tint = ring,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ModeChip(
     mode: JabalMode,
@@ -171,7 +218,7 @@ private fun ModeChip(
             .clip(RoundedCornerShape(14.dp))
             .border(
                 1.5.dp,
-                if (isSelected) Cyan else Color.White.copy(alpha = 0.2f),
+                if (isSelected) Mint else Color.White.copy(alpha = 0.25f),
                 RoundedCornerShape(14.dp)
             )
             .clickable(onClick = onClick)
@@ -180,39 +227,14 @@ private fun ModeChip(
     ) {
         Text(
             mode.label,
-            color = if (isSelected) Cyan else Color.White,
+            color = if (isSelected) Mint else Color.White,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
             if (isReady) "آماده" else "به‌زودی",
-            color = Color.White.copy(alpha = 0.55f),
+            color = Color.White.copy(alpha = 0.6f),
             fontSize = 11.sp
         )
     }
-}
-
-@Composable
-private fun JabalBackground() {
-    val context = LocalContext.current
-    val resId = remember {
-        context.resources.getIdentifier("bg_home", "drawable", context.packageName)
-    }
-    if (resId != 0) {
-        Image(
-            painter = painterResource(resId),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.BottomCenter
-        )
-    }
-    // Dark gradient: hides the "WOLF VPN" text at the top of the photo and keeps text readable.
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                listOf(Color(0xF20A1420), Color(0x330A1420), Color(0xCC0A1420))
-            )
-        )
-    )
 }

@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.alitamim.alivpn.core.MasqueVpnEngine
+import com.alitamim.alivpn.core.TorVpnEngine
 import com.alitamim.alivpn.core.WarpVpnEngine
 import com.alitamim.alivpn.core.XrayVpnEngine
 import com.alitamim.alivpn.vpn.VpnController
@@ -37,13 +38,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Connects the Jabal VPN screen to the engines.
- * WireGuard (WARP) and MASQUE (WARP over QUIC) run from here; Xray opens the existing config
- * screen (HomeScreen). The Psiphon page is still in the project but its chip is not enabled.
+ * Connects the home screen to the engines.
+ * WireGuard (WARP), MASQUE (WARP over QUIC) and Tor run from here; Xray opens the config screen
+ * (HomeScreen). The Psiphon page is still in the project but its chip is not enabled.
  */
 class JabalViewModel(app: Application) : AndroidViewModel(app) {
     private val warp = WarpVpnEngine(app)
     private val masque = MasqueVpnEngine(app)
+    private val tor = TorVpnEngine(app)
     private val xray = XrayVpnEngine(app)
 
     private val _message = MutableStateFlow<String?>(null)
@@ -53,7 +55,7 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         .map { it is VpnStatus.Running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.MASQUE, JabalMode.XRAY)
+    val readyModes = setOf(JabalMode.WIREGUARD, JabalMode.MASQUE, JabalMode.TOR, JabalMode.XRAY)
 
     fun isActive(): Boolean {
         val s = VpnController.status.value
@@ -71,15 +73,16 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         if (isActive() || isSearching()) {
             warp.stop()
             masque.stop()
+            tor.stop()
             _message.value = null
             return
         }
         viewModelScope.launch {
             _message.value = "در حال اتصال…"
-            val result = if (mode == JabalMode.MASQUE) {
-                masque.start { _message.value = it }
-            } else {
-                warp.start { n, total -> _message.value = "در حال امتحان مسیر $n از $total…" }
+            val result = when (mode) {
+                JabalMode.MASQUE -> masque.start { _message.value = it }
+                JabalMode.TOR -> tor.start { _message.value = it }
+                else -> warp.start { n, total -> _message.value = "در حال امتحان مسیر $n از $total…" }
             }
             result
                 .onSuccess { _message.value = null }
@@ -90,10 +93,11 @@ class JabalViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Turns off every engine of this app (WireGuard, MASQUE and Xray). */
+    /** Turns off every engine of this app (WireGuard, MASQUE, Tor and Xray). */
     fun stopAll() {
         try { warp.stop() } catch (e: Exception) { }
         try { masque.stop() } catch (e: Exception) { }
+        try { tor.stop() } catch (e: Exception) { }
         try { xray.stop() } catch (e: Exception) { }
         _message.value = null
     }
@@ -149,8 +153,7 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
     }
 
     if (showXray) {
-        // Xray mode: the existing screen with config list and delay tests,
-        // plus the manual-config and Telegram-proxy buttons drawn on top of it.
+        // Xray mode: the config screen with logs, plus the manual-config and Telegram-proxy buttons on top.
         BackHandler { showXray = false }
         val homeVm: HomeViewModel = viewModel()
         Box(Modifier.fillMaxSize()) {
@@ -180,7 +183,8 @@ fun JabalApp(vm: JabalViewModel = viewModel()) {
                         if (intent != null) permissionLauncher.launch(intent) else vm.toggle(mode)
                     }
                 }
-            }
+            },
+            quickActions = { mode -> QuickActions(mode) }
         )
     }
 }
