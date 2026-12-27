@@ -14,17 +14,25 @@ import java.net.URLDecoder
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-/** Auto mode: fresh configs from Telegram channels, US-labelled first, then lowest ping. Blocking. */
+/** Auto mode: fresh configs from the subscription and Telegram channels, US-labelled first, then lowest ping. Blocking. */
 object VlessFallback {
     private const val BUILT_IN = "vless://d7512e67-7494-45a6-81c4-c22c8c27a198@snnsjsowowiwueieyeye.sobu.ir:61968?type=tcp&security=reality&pbk=htyVgciSMgmyB0b7ZQFBFI2CEI8FfoDJc-58F-l9yHU&fp=chrome&sni=www.action.com&sid=6fdfe813434bbca4#%40isubvpn"
-    private val channels = listOf("persianvpnhub", "tik7net_vpn", "isubvpn", "Mehxray")
+    private val extra = listOf(
+        "vless://10a6b923-e349-4594-92bb-d81a6245aaec@172.67.74.10:443?path=%2Fdownload.php&security=tls&encryption=none&host=sertraline.adaspoloandco.com&fp=chrome&type=ws&sni=sertraline.adaspoloandco.com",
+        "vless://931729a8-3c20-4841-89a1-f18dc9ce0a6f@46.229.243.137:8443?security=tls&encryption=none&fp=chrome&type=tcp&sni=cdn7-09.vk-cdnvideo.com",
+        "vless://b2bfb4f3-f4c3-4323-9810-a086fef2f25d@199.232.78.159:443?path=%2F&security=tls&encryption=none&host=pan1.global.ssl.fastly.net&type=ws&sni=default.ssl.fastly.net",
+        "vless://cabbfe13-038b-4dbb-9c45-5079c829abfa@167.82.0.1:80?path=%2F&encryption=none&host=max-gb1.global.ssl.fastly.net&type=ws",
+        "vless://cabbfe13-038b-4dbb-9c45-5079c829abfa@www.speedtest.org:8080?path=%2F&encryption=none&host=tr-cd.sublink-vip2.com&type=ws"
+    )
+    private const val SUBSCRIPTION = "https://vip.zyra.qzz.io/eoi267ee"
+    private val channels = listOf("nitruStore", "persianvpnhub", "tik7net_vpn", "isubvpn", "Mehxray")
     private val link = Regex("(vless|vmess|trojan|ss)://[^\\s<>\"']{20,2000}")
     private val usName = Regex("🇺🇸|\\bUSA?\\b|United States|America|آمریکا")
 
     fun connect(context: Context, onTry: (String) -> Unit): Boolean {
         onTry("در حال دریافت کانفیگ‌های تازه از تلگرام…")
         val cache = context.getSharedPreferences("channel_cache", Context.MODE_PRIVATE)
-        var links = channels.flatMap { fetch(it) }.distinct()
+        var links = (subscription() + channels.flatMap { fetch(it) }).distinct()
         if (links.isEmpty()) {
             links = cache.getString("links", "").orEmpty().lines().filter { it.isNotBlank() }
         } else {
@@ -38,7 +46,7 @@ object VlessFallback {
                 .map { it.get() }
                 .filter { it.second != null }
                 .sortedWith(compareBy<Pair<String, Long?>> { !isUs(it.first) }.thenBy { it.second })
-                .take(5)
+                .take(8)
         } finally {
             pool.shutdown()
         }
@@ -48,8 +56,8 @@ object VlessFallback {
             onTry("آزمایش کانفیگ ${i + 1} از ${ranked.size} ($country$ms ms)…")
             if (tryUri(context, uri)) return true
         }
-        onTry("در حال آزمایش کانفیگ ثابت…")
-        return tryUri(context, BUILT_IN)
+        onTry("در حال آزمایش کانفیگ‌های ثابت…")
+        return (listOf(BUILT_IN) + extra).any { tryUri(context, it) }
     }
 
     private fun isUs(uri: String): Boolean {
@@ -83,6 +91,20 @@ object VlessFallback {
         try {
             val html = c.inputStream.bufferedReader().use { it.readText() }.replace("&amp;", "&")
             link.findAll(html).map { it.value }.toList().takeLast(12)
+        } finally {
+            c.disconnect()
+        }
+    }.getOrDefault(emptyList())
+
+    /** Subscription links may be plain text or base64. */
+    private fun subscription(): List<String> = runCatching {
+        val c = URL(SUBSCRIPTION).openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 8_000
+        try {
+            val body = c.inputStream.bufferedReader().use { it.readText() }.trim()
+            val text = if ("://" in body) body else String(Base64.decode(body, Base64.DEFAULT))
+            link.findAll(text).map { it.value }.toList().take(30)
         } finally {
             c.disconnect()
         }
