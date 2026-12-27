@@ -8,8 +8,9 @@
     </queries>
     <application
         android:allowBackup="false"
-        android:label="jabaltamim"
+        android:label="Roghi کوچولو"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"

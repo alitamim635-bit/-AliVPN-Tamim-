@@ -5,15 +5,17 @@ plugins {
 }
 
 android {
+    // The code package stays com.alitamim.alivpn; only the installed app id is new.
     namespace = "com.alitamim.alivpn"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.alitamim.alivpn"
+        // A new app id, so this app installs next to the other VPN apps instead of replacing them.
+        applicationId = "com.alitamim.roghi"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.4.0"
+        versionCode = 4
+        versionName = "0.5.0"
         ndk {
             // arm64 only: smaller APK (almost all phones from the last years are arm64)
             abiFilters += listOf("arm64-v8a")
@@ -45,11 +47,18 @@ android {
 
     packaging {
         jniLibs {
-            // Unpack the native files at install time. The MASQUE core (libusque.so) is a
-            // program that the app starts as a separate process, so it must exist as a real file.
+            // Unpack the native files at install time. The MASQUE and Tor cores (libusque.so, libtor.so
+            // and the bridge programs) are programs that the app starts as separate processes, so they
+            // must exist as real files.
             useLegacyPackaging = true
-            // Do not strip the Go program.
-            keepDebugSymbols += "**/libusque.so"
+            // Do not strip the Go programs.
+            keepDebugSymbols += setOf(
+                "**/libusque.so",
+                "**/libtor.so",
+                "**/liblyrebird.so",
+                "**/libsnowflake.so",
+                "**/libwebtunnel.so"
+            )
         }
     }
 }
@@ -63,7 +72,17 @@ val buildUsque = tasks.register<Exec>("buildUsque") {
     isIgnoreExitValue = true
     commandLine("bash", script.absolutePath, out.absolutePath)
 }
-tasks.named("preBuild") { dependsOn(buildUsque) }
+
+// Collects the Tor core (tor program, country files, bridge programs). Also never fails the build.
+val buildTor = tasks.register<Exec>("buildTor") {
+    val dest = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a").asFile
+    val script = layout.projectDirectory.file("scripts/build-tor.sh").asFile
+    onlyIf { !File(dest, "libtor.so").exists() }
+    isIgnoreExitValue = true
+    commandLine("bash", script.absolutePath, dest.absolutePath)
+}
+
+tasks.named("preBuild") { dependsOn(buildUsque, buildTor) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
