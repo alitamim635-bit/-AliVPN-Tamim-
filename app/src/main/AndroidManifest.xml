@@ -9,8 +9,8 @@
     <application
         android:name=".AliVpnApplication"
         android:allowBackup="false"
-        android:label="ابوجبل"
-        android:icon="@drawable/ic_abujabal"
+        android:label="مروه"
+        android:icon="@mipmap/ic_maram"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service

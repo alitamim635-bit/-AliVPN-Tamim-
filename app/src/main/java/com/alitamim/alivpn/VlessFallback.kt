@@ -15,7 +15,7 @@ import java.net.URLDecoder
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-/** Auto mode: fresh configs from the subscription and Telegram channels, US first, then lowest ping. Blocking. */
+/** Auto mode: newest Telegram configs plus US lists and the subscription. Blocking. */
 object VlessFallback {
     private const val BUILT_IN = "vless://d7512e67-7494-45a6-81c4-c22c8c27a198@snnsjsowowiwueieyeye.sobu.ir:61968?type=tcp&security=reality&pbk=htyVgciSMgmyB0b7ZQFBFI2CEI8FfoDJc-58F-l9yHU&fp=chrome&sni=www.action.com&sid=6fdfe813434bbca4#%40isubvpn"
     private val extra = listOf(
@@ -30,7 +30,10 @@ object VlessFallback {
         "https://raw.githubusercontent.com/AmirVoid12/Free-Configs/main/countries/IPv4/US.txt",
         "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-US.txt"
     )
-    private val channels = listOf("nitruStore", "persianvpnhub", "tik7net_vpn", "isubvpn", "Mehxray", "Napsternetvirani")
+    private val channels = listOf(
+        "persianvpnhub", "vpnsal", "V2ray_Alpha", "prrofile_purple",
+        "nitruStore", "tik7net_vpn", "isubvpn", "Mehxray", "Napsternetvirani"
+    )
     private val link = Regex("(vless|vmess|trojan|ss)://[^\\s<>\"']{20,2000}")
     private val usName = Regex("🇺🇸|\\bUSA?\\b|United States|America|آمریکا")
     private val ssMethods = setOf(
@@ -39,10 +42,11 @@ object VlessFallback {
     )
 
     fun connect(context: Context, onTry: (String) -> Unit): Boolean {
-        onTry("در حال دریافت کانفیگ‌های تازه…")
+        onTry("در حال دریافت تازه‌ترین کانفیگ‌ها از تلگرام…")
         val cache = context.getSharedPreferences("channel_cache", Context.MODE_PRIVATE)
         val us = usSubscriptions.flatMap { subscription(it) }.toSet()
-        var links = (us + subscription(SUBSCRIPTION) + channels.flatMap { fetch(it) }).distinct()
+        val telegram = channels.flatMap { fetch(it) }.toSet()
+        var links = (telegram + us + subscription(SUBSCRIPTION)).toList()
         if (links.isEmpty()) {
             links = cache.getString("links", "").orEmpty().lines().filter { it.isNotBlank() }
         } else {
@@ -55,19 +59,17 @@ object VlessFallback {
             pool.invokeAll(links.map { uri -> Callable { uri to ping(uri) } })
                 .map { it.get() }
                 .filter { it.second != null }
-                .sortedWith(
-                    compareBy<Pair<String, Long?>> { !(it.first in us || isUs(it.first)) }.thenBy { it.second }
-                )
+                .sortedBy { it.second }
         } finally {
             pool.shutdown()
         }
 
         // A group of servers: sing-box keeps testing them and moves off a dead one by itself.
-        val usAlive = alive.filter { it.first in us || isUs(it.first) }
-        val members = (if (usAlive.size >= 3) usAlive else alive)
-            .map { it.first }
-            .filter { usable(it) }
-            .take(8)
+        // Half US-labelled, half newest from Telegram.
+        val usable = alive.map { it.first }.filter { usable(it) }
+        val fromUs = usable.filter { it in us || isUs(it) }.take(4)
+        val fromTelegram = usable.filter { it in telegram && it !in fromUs }.take(8 - fromUs.size)
+        val members = (fromUs + fromTelegram + usable).distinct().take(8)
         if (members.size > 1) {
             onTry("اتصال به گروهی از ${members.size} سرور…")
             val ok = runCatching { ManualProxy.start(context, groupConfig(members)) }.getOrDefault(false)
@@ -75,7 +77,7 @@ object VlessFallback {
             Thread.sleep(1500)
         }
 
-        val ranked = alive.take(8)
+        val ranked = alive.sortedBy { !(it.first in us || isUs(it.first)) }.take(8)
         ranked.forEachIndexed { i, (uri, ms) ->
             val country = if (uri in us || isUs(uri)) "آمریکا، " else ""
             onTry("آزمایش کانفیگ ${i + 1} از ${ranked.size} ($country$ms ms)…")

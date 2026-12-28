@@ -37,6 +37,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -309,7 +311,7 @@ private fun AliVpnHome(
         val screenHeight = maxHeight
         Image(
             painter = painterResource(id = R.drawable.alivpn_background),
-            contentDescription = "پس‌زمینه ابوجبل",
+            contentDescription = "پس‌زمینه",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
@@ -322,21 +324,21 @@ private fun AliVpnHome(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .border(1.dp, Gold, RoundedCornerShape(40.dp))
-                    .background(Color(0xFF3A0518), RoundedCornerShape(40.dp))
-                    .padding(horizontal = 22.dp, vertical = 13.dp)
-            ) {
-                Text(
-                    "✦ ابوجبل ✦",
-                    style = TextStyle(
-                        brush = Brush.horizontalGradient(listOf(Color(0xFFFFE08A), Color(0xFFFF6B9A), Color(0xFFFFE08A))),
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+            Text(
+                "maram",
+                style = TextStyle(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFFFF3D7F), Color(0xFFFF8A3D), Color(0xFFFFD23D),
+                            Color(0xFF4CD964), Color(0xFF3D8BFF), Color(0xFFE04FD8)
+                        )
+                    ),
+                    fontSize = 64.sp,
+                    fontFamily = FontFamily.Cursive,
+                    fontStyle = FontStyle.Italic,
+                    fontWeight = FontWeight.ExtraBold
                 )
-            }
+            )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     modifier = Modifier
