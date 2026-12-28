@@ -1,6 +1,7 @@
 package com.alitamim.alivpn
 
 import android.content.Context
+import android.util.Base64
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -14,6 +15,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.net.URI
+import java.net.URLEncoder
 
 /** A user-supplied proxy link applied to all apps through the sing-box TUN. */
 object ManualProxy {
@@ -23,10 +25,28 @@ object ManualProxy {
 
     fun save(context: Context, link: String) = prefs(context).edit().putString("link", link.trim()).apply()
 
+    /** Standard ss:// links carry base64(method:password); the config builder expects it decoded. */
+    fun normalize(link: String): String {
+        if (!link.startsWith("ss://")) return link
+        val body = link.removePrefix("ss://")
+        val at = body.substringBefore('#').lastIndexOf('@')
+        if (at < 0) return link
+        val user = body.substring(0, at)
+        if (':' in user || '%' in user) return link
+        val decoded = runCatching {
+            val plain = user.replace('-', '+').replace('_', '/').trimEnd('=')
+            String(Base64.decode(plain + "=".repeat((4 - plain.length % 4) % 4), Base64.DEFAULT), Charsets.UTF_8)
+        }.getOrNull() ?: return link
+        if (':' !in decoded) return link
+        val method = decoded.substringBefore(':')
+        val password = URLEncoder.encode(decoded.substringAfter(':'), "UTF-8")
+        return "ss://$method:$password" + body.substring(at)
+    }
+
     fun config(link: String): String {
         val scheme = link.substringBefore("://").lowercase()
         val direct = scheme == "socks" || scheme == "socks5" || scheme == "http"
-        val source = if (direct) "vless://id@example.com:443" else link
+        val source = if (direct) "vless://id@example.com:443" else normalize(link)
         val profile = CandidateProfile("manual", source.substringBefore("://").lowercase(), "", 0, source)
         val json = SingBoxConfigBuilder.buildConfig(profile)
         val outbounds = json.getJSONArray("outbounds")
